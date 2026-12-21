@@ -95,3 +95,8 @@ nav svg{width:44px;height:28px;padding:3px 10px;border-radius:99px;fill:none;str
 .cta .btn{margin-top:0}
 .pro{font-size:13px;color:var(--mut);margin:16px 0 0;line-height:1.4}
 .pro a{font-weight:600;color:var(--ink)}
+
+.alert{display:block;background:#fff4d6;color:#3d2c00;border:1.5px solid #f0c24b;border-radius:14px;padding:12px 14px;margin:12px 0 0;text-decoration:none}
+.alert b{display:block}.alert span{font-size:14px}
+.ask{background:#fff4d6;color:#3d2c00;border-radius:12px;padding:12px;margin-top:10px}
+.ask .tiny{color:#5c4a14}

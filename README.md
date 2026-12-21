@@ -12,7 +12,8 @@ Application web installable sur iPhone et Android (bouton « Partager » → « 
 | Candidature | Intervenant | Accepte le prix ou propose un autre prix avec un message. |
 | Paiement | Demandeur | Accepte une candidature → paie tout de suite par carte. L'argent reste bloqué chez Stripe. |
 | Réalisation | Intervenant | Travaux / ménage / jardin : photo avant + photo après (heure du serveur + GPS). Sorties / courses / informatique : code à 4 chiffres saisi **pendant le créneau**. |
-| Validation | Demandeur | **6 heures** pour valider ou signaler. Sans réponse : paiement automatique à l'intervenant (prix − 15 %). |
+| Validation | Demandeur | Une fois les photos ou le bon code envoyés : **6 heures** pour valider ou signaler. Sans réponse : paiement automatique à l'intervenant (prix − 15 %). |
+| Sans nouvelles | Demandeur / admin | Créneau passé et rien reçu de l'intervenant : l'argent reste bloqué. Le demandeur voit « La mission a-t-elle eu lieu ? » (Oui → paiement, Non → litige) et un bandeau à chaque ouverture. Après 24 h, la mission apparaît dans « Sans nouvelles » de l'espace admin, avec le téléphone du demandeur pour le relancer. |
 | Litige | Toi (admin) | Code hors créneau, 5 codes faux, signalement → l'argent reste bloqué. Tu vois photos, heures, GPS, essais de code et tu choisis : payer, rembourser ou 50/50. |
 
 ## Ce qu'il y a dans le projet

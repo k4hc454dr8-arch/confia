@@ -68,8 +68,12 @@ Deno.serve(handler(async (req) => {
     }
 
     // Le demandeur confirme : paiement immédiat
+    // Le demandeur confirme : paiement immédiat.
+    // Possible aussi après la fin du créneau si l'intervenant n'a rien envoyé (« la mission a bien eu lieu »)
     case "confirm": {
-      if (!isRequester || job.status !== "in_review") throw new HttpError(409, "Rien à confirmer.");
+      const slotOver = Date.now() > Date.parse(job.missions.slot_end);
+      if (!isRequester || !(job.status === "in_review" || (job.status === "paid" && slotOver)))
+        throw new HttpError(409, "Rien à confirmer pour le moment.");
       await releaseToWorker(job.id);
       return json({ ok: true });
     }

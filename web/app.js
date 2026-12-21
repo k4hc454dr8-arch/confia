@@ -25,6 +25,7 @@ const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial ||
 const dt = d => new Date(d).toLocaleString('fr-FR', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 const hm = d => new Date(d).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
 const slot = m => `${dt(m.slot_start)} – ${hm(m.slot_end)}`;
+const over = j => Date.now() > Date.parse(j.missions.slot_end);
 const left = d => { const ms = Date.parse(d) - Date.now(); if (ms <= 0) return 'délai dépassé'; const h = Math.floor(ms/3600000), mn = Math.floor(ms%3600000/60000); return `${h} h ${String(mn).padStart(2,'0')}`; };
 let tt; const toast = (m, ms = 3500) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); };
 const val = id => ($('#' + id)?.value || '').trim();
@@ -80,6 +81,13 @@ async function loadMe() {
 // ───────── Écrans ─────────
 const V = {};
 
+// Missions du demandeur qui attendent sa réponse : créneau fini mais rien reçu, ou preuves à valider
+async function pendingAnswers() {
+  if (!S.session) return 0;
+  const { data } = await sb.from('jobs').select('status, missions(slot_end)').eq('requester', S.session.user.id).in('status', ['paid', 'in_review']);
+  return (data || []).filter(j => j.status === 'in_review' || Date.now() > Date.parse(j.missions.slot_end)).length;
+}
+
 const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez votre vérification' : 'Inscription obligatoire'}</h3>
   <p class="mut">Vous pouvez tout regarder en visiteur. Pour ${what}, votre identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
   <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a></div>`;
@@ -93,7 +101,9 @@ V.missions = async () => {
     .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
+  const waiting = await pendingAnswers();
   return `${S.session ? '' : `<div class="visit"><span>Mode visite : vous pouvez regarder, pas agir.</span><a href="#inscription">S'inscrire</a></div>`}
+  ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Confirmez qu'elle a eu lieu, ou signalez un problème. L'argent reste bloqué en attendant. →</span></a>` : ''}
   <section class="hero"><h1>L'aide du quotidien, par des personnes vérifiées près de chez vous.</h1>
   <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
   <div class="cta"><a class="btn" href="#publier">Publier un besoin</a><button class="btn alt" data-a="toList">Voir les missions</button></div>
@@ -260,8 +270,10 @@ V.suivi = async () => {
   const askCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
     <p class="tiny">${nm(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
-    ${j.status === 'paid' && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
-    ${j.status === 'paid' && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
+    ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${nm(j.worker_p)} n'a encore rien envoyé. Votre argent reste bloqué tant que vous n'avez pas répondu.</p>
+      <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>` : ''}
+    ${j.status === 'paid' && !over(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
+    ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
     ${j.status === 'in_review' ? `${pics[j.id] ? `<div class="pics"><figure><div class="ill"><img src="${esc(pics[j.id][0])}" alt="Avant"></div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill"><img src="${esc(pics[j.id][1])}" alt="Après"></div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>` : '<p class="tiny">Code de validation saisi pendant le créneau.</p>'}
       <p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(j.worker_p)} est payé automatiquement.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
@@ -309,6 +321,16 @@ V.travail = async id => {
 
 V.admin = async () => {
   if (!S.me?.is_admin) return '<p>Accès réservé.</p>';
+  const stale = await (async () => {
+    const { data } = await sb.from('jobs').select('id, price_cents, requester, missions(title, slot_end), req_p:profiles!jobs_requester_fkey(first_name,last_initial), worker_p:profiles!jobs_worker_fkey(first_name,last_initial)').eq('status', 'paid');
+    const late = (data || []).filter(j => Date.now() - Date.parse(j.missions.slot_end) > 24 * 3600000);
+    if (!late.length) return [];
+    const { data: phones } = await sb.from('profiles_private').select('id, phone').in('id', late.map(j => j.requester));
+    const ph = Object.fromEntries((phones || []).map(p => [p.id, p.phone]));
+    return late.map(j => `<div class="card"><span class="badge o">Sans nouvelles</span><h3 style="margin-top:8px">${esc(j.missions.title)} · ${eur(j.price_cents)}</h3>
+      <p class="tiny">Créneau terminé le ${dt(j.missions.slot_end)}. Ni preuve de ${nm(j.worker_p)}, ni réponse de ${nm(j.req_p)}.</p>
+      <p>À relancer : <b>${nm(j.req_p)}</b>${ph[j.requester] ? ` · <a href="tel:${esc(ph[j.requester])}">${esc(ph[j.requester])}</a>` : ''}</p></div>`);
+  })();
   const [{ data: ds }, { data: addr }] = await Promise.all([
     sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial), req_p:profiles!jobs_requester_fkey(first_name,last_initial))').eq('status', 'open').order('created_at'),
     sb.from('profiles_private').select('id,last_name,address_doc_path').eq('address_status', 'pending').limit(30),
@@ -334,6 +356,7 @@ V.admin = async () => {
     <div class="row2" style="margin-top:10px"><button class="btn" data-a="addrOk" data-x="${u.id}">Valider</button><button class="btn red" data-a="addrKo" data-x="${u.id}">Refuser</button></div></div>`;
   }));
   return `<a class="back" href="#profil">← Profil</a><h2>Modération</h2>
+  <h3 class="sec">Sans nouvelles depuis 24 h (${stale.length})</h3><p class="mut">Créneau passé, rien reçu de l'intervenant, pas de réponse du demandeur. L'argent reste bloqué : relancez le demandeur.</p>${stale.join('') || '<p class="mut">Personne à relancer.</p>'}
   <h3 class="sec">Litiges (${cards.length})</h3><p class="mut">L'argent reste bloqué tant que vous n'avez pas décidé.</p>${cards.join('') || '<p class="mut">Aucun litige 🎉</p>'}
   <h3 class="sec">Justificatifs de domicile (${docs.length})</h3>${docs.join('') || '<p class="mut">Rien à contrôler.</p>'}`;
 };
