@@ -178,7 +178,7 @@ begin
   select * into o from offers where id = p_offer for update;
   if not found or o.status <> 'pending' then raise exception 'Offre indisponible'; end if;
   select * into m from missions where id = o.mission_id for update;
-  if m.requester <> auth.uid() then raise exception 'Pas ta mission'; end if;
+  if m.requester <> auth.uid() then raise exception 'Cette mission ne vous appartient pas'; end if;
   if m.status <> 'open' then raise exception 'Mission déjà attribuée'; end if;
   if not public.is_verified(auth.uid()) then raise exception 'Compte non vérifié'; end if;
 

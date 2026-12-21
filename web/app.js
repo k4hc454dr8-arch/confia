@@ -34,7 +34,7 @@ const err = (id, m) => { const e = $('#' + id); if (e) e.textContent = m; };
 async function fn(name, body = {}) {
   const { data, error } = await sb.functions.invoke(name, { body });
   if (error) {
-    let msg = 'Erreur, réessaie.';
+    let msg = 'Erreur, veuillez réessayer.';
     try { msg = (await error.context.json()).error || msg; } catch {}
     throw new Error(msg);
   }
@@ -47,14 +47,14 @@ const pos = () => new Promise(r => {
 
 // ───────── Questionnaire facultatif ─────────
 const QUIZ = [
-  ['Quelles missions veux-tu faire ?', ['Ménage','Repassage','Repas','Courses','Bricolage','Peinture','Montage de meubles','Déménagement','Jardinage','Compagnie','Sorties / balades','Accompagnement aux rendez-vous',"Garde d'animaux",'Informatique','Papiers / démarches','Cours / soutien scolaire']],
-  ['Ton expérience dans ces domaines ?', ["Moins d'un an",'1 à 3 ans','Plus de 5 ans',"C'était mon métier",'Formation pro','Pour ma famille et mes proches']],
-  ['Des travaux que tu as déjà faits ?', ["Peinture d'un appartement",'Pose de parquet','Montage de meubles',"Entretien d'un jardin",'Aide à un déménagement','Petite plomberie']],
-  ['Comment es-tu avec les gens ?', ['Patient','Ponctuel','Discret','Souriant',"À l'écoute","J'explique bien"]],
+  ['Quelles missions voulez-vous faire ?', ['Ménage','Repassage','Repas','Courses','Bricolage','Peinture','Montage de meubles','Déménagement','Jardinage','Compagnie','Sorties / balades','Accompagnement aux rendez-vous',"Garde d'animaux",'Informatique','Papiers / démarches','Cours / soutien scolaire']],
+  ['Votre expérience dans ces domaines ?', ["Moins d'un an",'1 à 3 ans','Plus de 5 ans',"C'était mon métier",'Formation pro','Pour ma famille et mes proches']],
+  ['Des travaux que vous avez déjà faits ?', ["Peinture d'un appartement",'Pose de parquet','Montage de meubles',"Entretien d'un jardin",'Aide à un déménagement','Petite plomberie']],
+  ['Comment êtes-vous avec les gens ?', ['Patient','Ponctuel','Discret','Souriant',"À l'écoute","J'explique bien"]],
   ["L'habitude des personnes âgées ou fragiles ?", ['Oui, en famille','Oui, aide à domicile','Bénévolat','Pas encore']],
-  ['Ton matériel ?', ['Perceuse','Escabeau','Outils de jardin','Véhicule','Permis B','Aucun']],
-  ['Tes disponibilités ?', ['Semaine en journée','Soirs','Week-ends','Vacances scolaires','Dépannages urgents']],
-  ['Une phrase pour te présenter', ['Bricoleur depuis toujours',"J'aime rendre service",'Sérieux et soigneux','Retraité actif','Étudiant motivé']],
+  ['Votre matériel ?', ['Perceuse','Escabeau','Outils de jardin','Véhicule','Permis B','Aucun']],
+  ['Vos disponibilités ?', ['Semaine en journée','Soirs','Week-ends','Vacances scolaires','Dépannages urgents']],
+  ['Une phrase pour vous présenter', ['Bricoleur depuis toujours',"J'aime rendre service",'Sérieux et soigneux','Retraité actif','Étudiant motivé']],
 ];
 const nAns = q => QUIZ.filter((_, i) => { const a = (q || {})[i]; return a && ((a.c || []).length || (a.t || '').trim()); }).length;
 // Pourcentage de vérification : téléphone 15 + identité 25 + domicile 20 + questionnaire 5 par réponse
@@ -80,11 +80,11 @@ async function loadMe() {
 // ───────── Écrans ─────────
 const V = {};
 
-const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Termine ta vérification' : 'Inscription obligatoire'}</h3>
-  <p class="mut">Tu peux tout regarder en visiteur. Pour ${what}, ton identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
+const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez votre vérification' : 'Inscription obligatoire'}</h3>
+  <p class="mut">Vous pouvez tout regarder en visiteur. Pour ${what}, votre identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
   <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a></div>`;
 
-const split = (c, label = 'Tu reçois') => `<div class="split"><div><span>Prix de la mission</span><b>${eur(c)}</b></div>
+const split = (c, label = 'Vous recevez') => `<div class="split"><div><span>Prix de la mission</span><b>${eur(c)}</b></div>
   <div><span>Commission Confia (15 %)</span><b>− ${eur(Math.round(c * COM))}</b></div>
   <div class="tot"><span>${label}</span><b>${eur(c - Math.round(c * COM))}</b></div></div>`;
 
@@ -93,7 +93,7 @@ V.missions = async () => {
     .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
-  return `${S.session ? '' : `<div class="visit"><span>Mode visite : tu peux regarder, pas agir.</span><a href="#inscription">S'inscrire</a></div>`}
+  return `${S.session ? '' : `<div class="visit"><span>Mode visite : vous pouvez regarder, pas agir.</span><a href="#inscription">S'inscrire</a></div>`}
   <section class="hero"><h1>L'aide du quotidien, par des personnes vérifiées près de chez vous.</h1>
   <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
   <div class="cta"><a class="btn" href="#publier">Publier un besoin</a><button class="btn alt" data-a="toList">Voir les missions</button></div>
@@ -104,7 +104,7 @@ V.missions = async () => {
   ${(list || []).map(m => `<a class="m" href="#mission-${m.id}"><span class="av">${ini(m.req)}</span><span class="t">
     <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
     <span class="tiny">${slot(m)} · vérifié à ${pct(m.req)} %</span></span><span class="p">${eur(m.price_cents)}</span></a>`).join('')
-    || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publie la première !</p>'}`;
+    || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 };
 
 V.mission = async id => {
@@ -115,10 +115,10 @@ V.mission = async id => {
   if (!S.session || !isVerified()) action = need('postuler');
   else if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
-  else if (!canWork()) action = `<div class="lock"><h3>Active tes versements</h3><p class="mut">Pour être payé, ouvre ton compte de versement sécurisé (IBAN vérifié par Stripe). C'est une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
+  else if (!canWork()) action = `<div class="lock"><h3>Activez vos versements</h3><p class="mut">Pour être payé, ouvrez votre compte de versement sécurisé (IBAN vérifié par Stripe). C'est à faire une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
   else {
     const { data: o } = await sb.from('offers').select('*').eq('mission_id', id).eq('worker', S.session.user.id).maybeSingle();
-    action = o ? `<div class="card"><b>${{pending:'Candidature envoyée',accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Ton prix : ${eur(o.price_cents)}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
+    action = o ? `<div class="card"><b>${{pending:'Candidature envoyée',accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Votre prix : ${eur(o.price_cents)}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
       : `<button class="btn" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Accepter à ${eur(m.price_cents)}</button>
          <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre prix</button>`;
   }
@@ -141,14 +141,14 @@ V.mission = async id => {
 V.inscription = async () => {
   const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
   const head = `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${Math.min(st, 4)} sur 4 · obligatoire</p>`;
-  if (st === 1) return `${head}<h2>Ton adresse email</h2><p class="mut">On t'envoie un email de confirmation tout de suite. Sans email confirmé, pas d'inscription.</p>
+  if (st === 1) return `${head}<h2>Votre adresse email</h2><p class="mut">Nous vous envoyons un email de confirmation tout de suite. Sans email confirmé, pas d'inscription.</p>
     <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" placeholder="prenom@exemple.fr" value="${esc(S.email || '')}">
     <div id="e1" class="err"></div>
     <button class="btn" data-a="sendMail">${S.mailSent ? "Renvoyer l'email" : "Recevoir l'email de confirmation"}</button>
-    ${S.mailSent ? `<div class="card"><b>Email envoyé à ${esc(S.email)}</b><p class="tiny">Ouvre-le sur ce téléphone et touche le lien : tu reviendras ici, connecté. Pense à regarder dans les spams.</p></div>
+    ${S.mailSent ? `<div class="card"><b>Email envoyé à ${esc(S.email)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous reviendrez ici, connecté. Pensez à regarder dans les spams.</p></div>
     <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
     <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>` : ''}`;
-  if (st === 2) return `${head}<h2>Ton nom et ton mobile</h2><p class="mut">Le nom doit être le même que sur ta pièce d'identité. Les autres verront seulement ton prénom et l'initiale du nom.</p>
+  if (st === 2) return `${head}<h2>Votre nom et votre mobile</h2><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre prénom et l'initiale de votre nom.</p>
     <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(S.me?.first_name)}">
     <label for="ln">Nom</label><input id="ln" autocomplete="family-name" value="${esc(S.priv?.last_name)}">
     <label for="tel">Mobile (obligatoire)</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.priv?.phone || '')}">
@@ -156,17 +156,17 @@ V.inscription = async () => {
   if (st === 3) {
     const s = S.priv?.identity_status;
     return `${head}<h2>Pièce d'identité + selfie</h2>
-    <p class="mut">Tu photographies ta pièce en direct, puis un selfie. Le visage est comparé automatiquement par Stripe Identity. Confia ne garde ni la photo de la pièce ni le selfie.</p>
+    <p class="mut">Vous photographiez votre pièce en direct, puis vous faites un selfie. Le visage est comparé automatiquement par Stripe Identity. Confia ne garde ni la photo de la pièce ni le selfie.</p>
     ${s === 'processing' ? `<div class="card"><b>Vérification en cours…</b><p class="tiny">En général moins de 2 minutes.</p><button class="btn alt" data-a="refresh">Actualiser</button></div>` : ''}
-    ${s === 'failed' ? `<div class="card"><b>La vérification n'a pas marché.</b><p class="tiny">Photo floue, reflet ou visage différent. Réessaie dans un endroit bien éclairé.</p></div>` : ''}
+    ${s === 'failed' ? `<div class="card"><b>La vérification n'a pas marché.</b><p class="tiny">Photo floue, reflet ou visage différent. Réessayez dans un endroit bien éclairé.</p></div>` : ''}
     <button class="btn" data-a="identity">${s === 'processing' ? 'Recommencer' : s === 'failed' ? 'Réessayer' : 'Vérifier mon identité'}</button>`;
   }
   if (st === 4) return `${head}<h2>Justificatif de domicile</h2>
     <p class="mut">Facture d'énergie, d'internet ou avis d'imposition de moins de 3 mois, au même nom que la pièce. Seule l'équipe Confia peut le voir.</p>
-    ${S.priv?.address_status === 'rejected' ? '<div class="card"><b>Ton justificatif a été refusé.</b><p class="tiny">Envoie un document récent, lisible et à ton nom.</p></div>' : ''}
+    ${S.priv?.address_status === 'rejected' ? '<div class="card"><b>Votre justificatif a été refusé.</b><p class="tiny">Envoyez un document récent, lisible et à votre nom.</p></div>' : ''}
     <label for="dom">Ajouter le justificatif</label><input id="dom" type="file" accept="image/*,application/pdf">
     <div id="e4" class="err"></div><button class="btn mint" data-a="sendAddress">Terminer l'inscription</button>`;
-  return `<h2>Compte vérifié ✓</h2><p class="mut">Tu peux publier des demandes. Pour postuler et être payé, active aussi tes versements.</p>
+  return `<h2>Compte vérifié ✓</h2><p class="mut">Vous pouvez publier des demandes. Pour proposer vos services et être payé, activez aussi vos versements.</p>
     <a class="btn" href="#missions">Voir les missions</a><a class="btn alt" href="#versements">Activer mes versements</a><a class="btn alt" href="#questionnaire">Remplir le questionnaire (facultatif)</a>`;
 };
 
@@ -176,14 +176,14 @@ V.versements = async () => {
     try { const r = await fn('connect-onboard', { check: true }); if (r.payouts_enabled) S.priv.payouts_enabled = true; } catch {}
   }
   return `<h2>Mes versements</h2>
-  <p class="mut">Ton argent est versé sur ton compte bancaire par Stripe, notre prestataire de paiement. Stripe vérifie ton IBAN une seule fois.</p>
+  <p class="mut">Votre argent est versé sur votre compte bancaire par Stripe, notre prestataire de paiement. Stripe vérifie votre IBAN une seule fois.</p>
   <div class="card"><b>${S.priv?.payouts_enabled ? '✓ Versements actifs' : S.priv?.stripe_account_id ? 'Configuration à terminer' : 'Pas encore activé'}</b></div>
   <button class="btn" data-a="connect">${S.priv?.payouts_enabled ? 'Modifier mes informations' : 'Activer mes versements'}</button>
-  <p class="tiny" style="margin-top:14px">Si tu fais des missions régulièrement, tu dois avoir un statut (micro-entrepreneur par exemple) et déclarer ces revenus.</p>`;
+  <p class="tiny" style="margin-top:14px">Si vous faites des missions régulièrement, vous devez avoir un statut (micro-entrepreneur par exemple) et déclarer ces revenus.</p>`;
 };
 
 V.profil = async () => {
-  if (!S.session) return need('voir ton profil');
+  if (!S.session) return need('voir votre profil');
   const p = pct(S.me), ad = S.priv?.address_status;
   return `<div class="card who" style="margin-top:16px"><span class="av">${ini(S.me)}</span><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
@@ -203,25 +203,25 @@ V.profil = async () => {
 };
 
 V.questionnaire = async () => {
-  if (!S.session) return need('remplir ton profil');
+  if (!S.session) return need('remplir votre profil');
   const q = S.me.quiz || {}, p = pct(S.me);
   return `<div class="sticky"><div style="display:flex;justify-content:space-between"><b>Questionnaire facultatif</b><b id="qp">${p} %</b></div><div class="bar" style="margin-top:8px"><i id="qb" style="width:${p}%"></i></div></div>
-  <p class="mut">Réponds à ce que tu veux. Touche les idées pour aller plus vite, ou écris avec tes mots. Plus ton profil est complet, plus tu es visible.</p>
+  <p class="mut">Répondez à ce que vous voulez. Touchez les idées pour aller plus vite, ou écrivez avec vos mots. Plus votre profil est complet, plus vous êtes visible.</p>
   ${QUIZ.map(([t, ch], i) => { const a = q[i] || {}; return `<div class="qq"><b>${i + 1}. ${t}</b>
     <div class="chips">${ch.map((c, k) => `<button class="chip ${(a.c || []).includes(c) ? 'on' : ''}" data-a="qc" data-x="${i}" data-k="${k}">${esc(c)}</button>`).join('')}</div>
-    <textarea data-q="${i}" placeholder="Tes mots (facultatif)" aria-label="${esc(t)}">${esc(a.t)}</textarea></div>`; }).join('')}
+    <textarea data-q="${i}" placeholder="Vos mots (facultatif)" aria-label="${esc(t)}">${esc(a.t)}</textarea></div>`; }).join('')}
   <button class="btn" data-a="saveQuiz">Enregistrer</button>`;
 };
 
 V.publier = async () => {
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  return `<h2>Publier une demande</h2><p class="mut">Tu ne paies que quand tu acceptes quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
+  return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
   <label for="pc">Catégorie</label><select id="pc">${GROUPS.map(([g, items]) => `<optgroup label="${g}">${items.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</optgroup>`).join('')}</select>
   <p class="tiny">Soins médicaux, garde d'enfants et conduite de personnes ne sont pas proposés : ce sont des métiers réglementés.</p>
   <label for="pt">Titre</label><input id="pt" maxlength="90" placeholder="Ex. Monter une armoire 2 portes">
   <label for="pd">Description précise</label><textarea id="pd" maxlength="2000" placeholder="Ce qu'il faut faire, le matériel fourni, l'accès…"></textarea>
-  <label for="pp">Ton prix (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60">
+  <label for="pp">Votre prix (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60">
   <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e">
   <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address">
   <label for="pda">Date</label><input id="pda" type="date" value="${d}">
@@ -233,7 +233,7 @@ V.publier = async () => {
 const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée — à réaliser', in_review:'En attente de validation', disputed:'Litige — arbitrage en cours', released:'Terminée — paiement versé', refunded:'Remboursée au demandeur', split:'Partagée 50/50', cancelled:'Annulée (non payée)'};
 
 V.suivi = async () => {
-  if (!S.session) return need('suivre tes missions');
+  if (!S.session) return need('suivre vos missions');
   const uid = S.session.user.id;
   const [offers, myJobs, myMissions] = await Promise.all([
     sb.from('offers').select('*, missions(title, slot_start, slot_end, city)').eq('worker', uid).in('status', ['pending','refused']).order('created_at', {ascending:false}).limit(30),
@@ -252,18 +252,18 @@ V.suivi = async () => {
   const badge = s => `<span class="badge ${s === 'disputed' ? 'r' : ['released','paid'].includes(s) ? '' : 'o'}">${JST[s]}</span>`;
   const workCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
     <p class="tiny">${nm(j.req_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
-    ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne te déplace pas avant le paiement.</p>` : ''}
+    ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">Faire la mission</a>` : ''}
-    ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, tu es payé automatiquement.</p>` : ''}
-    ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur ton compte') + `<button class="btn alt" data-a="review" data-x="${j.id}">Noter le demandeur</button>` : ''}
+    ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
+    ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur votre compte') + `<button class="btn alt" data-a="review" data-x="${j.id}">Noter le demandeur</button>` : ''}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
     <p class="tiny">${nm(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
-    ${j.status === 'paid' && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donne ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
+    ${j.status === 'paid' && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
     ${j.status === 'paid' && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
     ${j.status === 'in_review' ? `${pics[j.id] ? `<div class="pics"><figure><div class="ill"><img src="${esc(pics[j.id][0])}" alt="Avant"></div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill"><img src="${esc(pics[j.id][1])}" alt="Après"></div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>` : '<p class="tiny">Code de validation saisi pendant le créneau.</p>'}
-      <p class="tiny"><b>Il te reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(j.worker_p)} est payé automatiquement.</p>
+      <p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(j.worker_p)} est payé automatiquement.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
     ${j.status === 'released' ? `<button class="btn alt" data-a="review" data-x="${j.id}">Noter ${nm(j.worker_p)}</button>` : ''}
   </div>`;
@@ -275,8 +275,8 @@ V.suivi = async () => {
 
   return `<h2 class="sec">Missions que je fais</h2>
   ${work.map(workCard).join('')}
-  ${(offers.data || []).map(o => `<div class="card"><span class="badge o">${o.status === 'pending' ? 'Candidature envoyée' : 'Refusée'}</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">Ton prix : ${eur(o.price_cents)}</p>${o.status === 'pending' ? `<button class="btn alt" data-a="withdraw" data-x="${o.id}">Retirer</button>` : ''}</div>`).join('')}
-  ${!work.length && !offers.data?.length ? '<p class="mut">Postule à une mission, elle apparaîtra ici.</p>' : ''}
+  ${(offers.data || []).map(o => `<div class="card"><span class="badge o">${o.status === 'pending' ? 'Candidature envoyée' : 'Refusée'}</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">Votre prix : ${eur(o.price_cents)}</p>${o.status === 'pending' ? `<button class="btn alt" data-a="withdraw" data-x="${o.id}">Retirer</button>` : ''}</div>`).join('')}
+  ${!work.length && !offers.data?.length ? '<p class="mut">Proposez vos services sur une mission, elle apparaîtra ici.</p>' : ''}
   <h2 class="sec">Mes demandes</h2>
   ${(myMissions.data || []).map(openCard).join('')}${asked.map(askCard).join('')}
   ${!asked.length && !myMissions.data?.length ? '<p class="mut">Aucune demande. <a href="#publier">Publier une demande</a></p>' : ''}`;
@@ -292,7 +292,7 @@ V.travail = async id => {
   if (j.validation === 'photo') {
     const url = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
     const [b, a] = await Promise.all([url(j.before_path), url(j.after_path)]);
-    return top + `<p class="mut">Prends les photos avec l'appareil photo, au même endroit et sous le même angle. L'heure du serveur et ta position sont enregistrées.</p>
+    return top + `<p class="mut">Prenez les photos avec l'appareil photo, au même endroit et sous le même angle. L'heure du serveur et votre position sont enregistrées.</p>
     <div class="pics"><figure><div class="ill">${b ? `<img src="${esc(b)}" alt="Avant">` : ''}</div><figcaption>${b ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
     <figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>${a ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
     <label for="pb">1. Photo avant de commencer</label><input id="pb" type="file" accept="image/*" capture="environment" data-proof="before" data-job="${j.id}" ${j.before_path ? 'disabled' : ''}>
@@ -300,7 +300,7 @@ V.travail = async id => {
     <button class="btn mint" data-a="submitPics" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>Envoyer pour validation</button>`;
   }
   const { data: log } = await sb.from('code_attempts').select('*').eq('job_id', j.id).order('at');
-  return top + `<p class="mut">À la fin, le demandeur te donne son code. Saisis-le <b>pendant le créneau</b>. Ensuite il a 6 h pour confirmer, sinon tu es payé automatiquement.</p>
+  return top + `<p class="mut">À la fin, le demandeur vous donne son code. Saisissez-le <b>pendant le créneau</b>. Ensuite il a 6 h pour confirmer, sinon vous êtes payé automatiquement.</p>
     <label for="cd">Code de validation</label><input id="cd" inputmode="numeric" maxlength="4" placeholder="4 chiffres" ${(log || []).length >= 5 ? 'disabled' : ''}>
     <div id="ec" class="err"></div><button class="btn mint" data-a="checkCode" data-x="${j.id}" ${(log || []).length >= 5 ? 'disabled' : ''}>Vérifier le code</button>
     ${(log || []).length ? `<table class="log"><tr><th>Heure</th><th>Résultat</th></tr>${log.map(l => `<tr><td>${hm(l.at)}</td><td>${l.ok ? (l.in_slot ? 'Bon' : 'Bon, hors créneau') : 'Faux'}</td></tr>`).join('')}</table>` : ''}
@@ -334,7 +334,7 @@ V.admin = async () => {
     <div class="row2" style="margin-top:10px"><button class="btn" data-a="addrOk" data-x="${u.id}">Valider</button><button class="btn red" data-a="addrKo" data-x="${u.id}">Refuser</button></div></div>`;
   }));
   return `<a class="back" href="#profil">← Profil</a><h2>Modération</h2>
-  <h3 class="sec">Litiges (${cards.length})</h3><p class="mut">L'argent reste bloqué tant que tu n'as pas décidé.</p>${cards.join('') || '<p class="mut">Aucun litige 🎉</p>'}
+  <h3 class="sec">Litiges (${cards.length})</h3><p class="mut">L'argent reste bloqué tant que vous n'avez pas décidé.</p>${cards.join('') || '<p class="mut">Aucun litige 🎉</p>'}
   <h3 class="sec">Justificatifs de domicile (${docs.length})</h3>${docs.join('') || '<p class="mut">Rien à contrôler.</p>'}`;
 };
 
@@ -366,7 +366,7 @@ async function render(scroll = false) {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
     $('#main').innerHTML = html;
-  } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifie ta connexion.</p>`; }
+  } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>`; }
   if (scroll) scrollTo(0, 0);
 }
 const reload = async () => { await loadMe(); await render(); };
@@ -384,14 +384,14 @@ const A = {
     S.email = val('em').toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(S.email)) return err('e1', 'Adresse email invalide.');
     const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { emailRedirectTo: location.origin + location.pathname } });
-    if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attends quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
-    S.mailSent = true; await render(); toast('Email envoyé. Regarde ta boîte mail (et les spams).', 6000);
+    if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
+    S.mailSent = true; await render(); toast('Email envoyé. Regardez votre boîte mail (et les spams).', 6000);
   },
   async checkMailCode() {
     const token = val('otp').replace(/\s/g, '');
     if (!/^\d{6}$/.test(token)) return err('e2', 'Le code fait 6 chiffres.');
     const { error } = await sb.auth.verifyOtp({ email: S.email, token, type: 'email' });
-    if (error) return err('e2', 'Code incorrect ou expiré. Utilise le dernier email reçu.');
+    if (error) return err('e2', 'Code incorrect ou expiré. Utilisez le dernier email reçu.');
     S.mailSent = false; await reload(); toast('✓ Email confirmé');
   },
   async saveName() {
@@ -401,20 +401,20 @@ const A = {
     const uid = S.session.user.id;
     await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
     const { error } = await sb.from('profiles_private').update({ last_name: l, phone }).eq('id', uid);
-    if (error) return err('e3', 'Enregistrement impossible, réessaie.');
+    if (error) return err('e3', 'Enregistrement impossible, veuillez réessayer.');
     await reload();
   },
   async identity() { const { url } = await fn('identity-start'); location.href = url; },
   refresh: () => reload(),
   async sendAddress(x, e, k, btn) {
-    const f = $('#dom').files[0]; if (!f) return err('e4', 'Ajoute ton justificatif.');
+    const f = $('#dom').files[0]; if (!f) return err('e4', 'Ajoutez votre justificatif.');
     if (f.size > 10e6) return err('e4', 'Fichier trop lourd (10 Mo max).');
     const path = `${S.session.user.id}/${Date.now()}-${f.name.replace(/[^\w.\-]/g, '_')}`;
     const up = await sb.storage.from('address-docs').upload(path, f);
-    if (up.error) return err('e4', "L'envoi a échoué, réessaie.");
+    if (up.error) return err('e4', "L'envoi a échoué, veuillez réessayer.");
     const { error } = await sb.rpc('submit_address', { p_path: path });
     if (error) return err('e4', error.message);
-    await reload(); toast('Justificatif envoyé. Ton compte est actif pendant le contrôle.');
+    await reload(); toast('Justificatif envoyé. Votre compte est actif pendant le contrôle.');
   },
   async connect() { const { url } = await fn('connect-onboard'); location.href = url; },
   async logout() { await sb.auth.signOut(); location.hash = '#missions'; await reload(); },
@@ -430,7 +430,7 @@ const A = {
     const t = val('pt'), d = val('pd'), p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
     const start = new Date(`${val('pda')}T${val('ps')}`), end = new Date(`${val('pda')}T${val('pe')}`);
     if (t.length < 5) return err('ep', 'Titre trop court.');
-    if (d.length < 10) return err('ep', 'Décris un peu plus la mission.');
+    if (d.length < 10) return err('ep', 'Décrivez un peu plus la mission.');
     if (!(p >= 500)) return err('ep', 'Prix minimum : 5 €.');
     if (!city || !addr) return err('ep', 'Ville et adresse obligatoires.');
     if (isNaN(start) || !(end > start)) return err('ep', "L'heure de fin doit être après le début.");
@@ -445,7 +445,7 @@ const A = {
       requester: S.session.user.id, category: val('pc'), title: t, description: d, price_cents: p, city,
       slot_start: start.toISOString(), slot_end: end.toISOString(), photos,
     }).select('id').single();
-    if (error) return err('ep', 'Publication refusée : vérifie ton compte.');
+    if (error) return err('ep', 'Publication refusée : vérifiez votre compte.');
     await sb.from('mission_private').insert({ mission_id: m.id, address: addr });
     toast('Demande publiée.'); location.hash = `#mission-${m.id}`;
   },
@@ -457,7 +457,7 @@ const A = {
   },
   counter(x, e, k) {
     sheet(`<h3>Proposer un autre prix</h3><p class="mut">Prix demandé : ${eur(+k)}. Le demandeur pourra accepter ou refuser.</p>
-    <label for="cp">Ton prix (€)</label><input id="cp" type="number" inputmode="decimal" min="5" value="${+k / 100}">
+    <label for="cp">Votre prix (€)</label><input id="cp" type="number" inputmode="decimal" min="5" value="${+k / 100}">
     <label for="cm">Message (facultatif)</label><textarea id="cm" maxlength="500" placeholder="Ex. Il faut 3 couches vu l'état des murs."></textarea>
     <div id="ecp" class="err"></div><button class="btn" data-a="sendCounter" data-x="${x}">Envoyer la proposition</button>`);
   },
@@ -481,29 +481,29 @@ const A = {
   report(x) { reportSheet(x, 'report'); },
   workerReport(x) { reportSheet(x, 'worker_report'); },
   async sendReport(x, e, k) {
-    const reason = val('rr'); if (reason.length < 5) return err('er', 'Explique en quelques mots.');
+    const reason = val('rr'); if (reason.length < 5) return err('er', 'Expliquez en quelques mots.');
     await fn('job-action', { job_id: +x, action: k, reason }); sheet(''); toast("Signalement envoyé. L'argent reste bloqué jusqu'à la décision."); render();
   },
   async submitPics(x) { await fn('job-action', { job_id: +x, action: 'submit' }); toast('Photos envoyées. Le demandeur a 6 h pour valider.'); location.hash = '#suivi'; },
   async checkCode(x) {
     const code = val('cd'); if (!/^\d{4}$/.test(code)) return err('ec', '4 chiffres.');
     const r = await fn('job-action', { job_id: +x, action: 'code', code, ...(await pos()) });
-    if (r.result === 'ok') { toast('✓ Code bon. Le demandeur a 6 h pour confirmer, sinon tu es payé automatiquement.', 6000); location.hash = '#suivi'; }
+    if (r.result === 'ok') { toast('✓ Code bon. Le demandeur a 6 h pour confirmer, sinon vous êtes payé automatiquement.', 6000); location.hash = '#suivi'; }
     else if (r.result === 'out_of_slot') { toast('Code bon mais hors créneau : Confia va vérifier.', 6000); location.hash = '#suivi'; }
     else if (r.result === 'blocked') { toast('5 codes faux : saisie bloquée, litige ouvert.', 6000); location.hash = '#suivi'; }
     else { await render(); err('ec', `Code faux. Encore ${r.left} essai(s).`); }
   },
   review(x) {
-    sheet(`<h3>Ta note</h3><div class="chips">${[1,2,3,4,5].map(n => `<button class="chip" data-a="star" data-x="${n}">${'★'.repeat(n)}</button>`).join('')}</div>
+    sheet(`<h3>Votre note</h3><div class="chips">${[1,2,3,4,5].map(n => `<button class="chip" data-a="star" data-x="${n}">${'★'.repeat(n)}</button>`).join('')}</div>
     <label for="rc">Commentaire (facultatif)</label><textarea id="rc" maxlength="500"></textarea><div id="erv" class="err"></div>
     <button class="btn" data-a="sendReview" data-x="${x}">Envoyer</button>`);
   },
   star(x, e, k, btn) { S.stars = +x; document.querySelectorAll('[data-a=star]').forEach(b => b.classList.toggle('on', b === btn)); },
   async sendReview(x) {
-    if (!S.stars) return err('erv', 'Choisis une note.');
+    if (!S.stars) return err('erv', 'Choisissez une note.');
     const { error } = await sb.rpc('leave_review', { p_job: +x, p_stars: S.stars, p_comment: val('rc') || null });
-    if (error) return err('erv', error.message.includes('duplicate') ? 'Tu as déjà noté.' : error.message);
-    sheet(''); toast('Merci pour ta note.');
+    if (error) return err('erv', error.message.includes('duplicate') ? 'Vous avez déjà noté.' : error.message);
+    sheet(''); toast('Merci pour votre note.');
   },
   async decide(x, e, k) {
     const label = { pay_worker: "payer l'intervenant", refund: 'rembourser le demandeur', split: 'partager 50/50' }[k];

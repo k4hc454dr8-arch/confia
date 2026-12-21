@@ -35,7 +35,7 @@ export class HttpError extends Error {
 export async function currentUser(req: Request) {
   const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data.user) throw new HttpError(401, "Connecte-toi d'abord.");
+  if (error || !data.user) throw new HttpError(401, "Veuillez vous connecter.");
   return data.user;
 }
 
@@ -46,7 +46,7 @@ export function handler(fn: (req: Request) => Promise<Response>) {
     catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
       console.error(e);
-      return json({ error: e instanceof HttpError ? e.message : "Erreur serveur, réessaie." }, status);
+      return json({ error: e instanceof HttpError ? e.message : "Erreur serveur, veuillez réessayer." }, status);
     }
   };
 }

@@ -20,12 +20,12 @@ Deno.serve(handler(async (req) => {
     case "proof": {
       if (!isWorker || job.status !== "paid" || job.validation !== "photo") throw new HttpError(403, "Action impossible.");
       const kind = body.kind === "after" ? "after" : "before";
-      if (kind === "after" && !job.before_path) throw new HttpError(409, "Envoie d'abord la photo avant.");
+      if (kind === "after" && !job.before_path) throw new HttpError(409, "Envoyez d'abord la photo avant.");
       if (job[`${kind}_path`]) throw new HttpError(409, "Photo déjà envoyée.");
       const path = String(body.path ?? "");
       if (!path.startsWith(`${job.id}/`)) throw new HttpError(400, "Fichier invalide.");
       const { data: f } = await admin.storage.from("proofs").list(String(job.id), { search: path.split("/")[1] });
-      if (!f?.length) throw new HttpError(400, "Photo introuvable, réessaie.");
+      if (!f?.length) throw new HttpError(400, "Photo introuvable, veuillez réessayer.");
       await admin.from("jobs").update({
         [`${kind}_path`]: path, [`${kind}_at`]: new Date().toISOString(), [`${kind}_lat`]: lat, [`${kind}_lng`]: lng,
       }).eq("id", job.id);
@@ -80,7 +80,7 @@ Deno.serve(handler(async (req) => {
       if (job.status === "in_review" && Date.parse(job.review_deadline) < Date.now())
         throw new HttpError(409, "Le délai de validation est dépassé.");
       const reason = String(body.reason ?? "").trim().slice(0, 1000);
-      if (reason.length < 5) throw new HttpError(400, "Explique le problème en quelques mots.");
+      if (reason.length < 5) throw new HttpError(400, "Expliquez le problème en quelques mots.");
       await openDispute(job.id, reason, user.id);
       return json({ ok: true });
     }
@@ -89,7 +89,7 @@ Deno.serve(handler(async (req) => {
     case "worker_report": {
       if (!isWorker || job.status !== "paid") throw new HttpError(409, "Signalement impossible.");
       const reason = String(body.reason ?? "").trim().slice(0, 1000);
-      if (reason.length < 5) throw new HttpError(400, "Explique le problème en quelques mots.");
+      if (reason.length < 5) throw new HttpError(400, "Expliquez le problème en quelques mots.");
       await openDispute(job.id, reason, user.id);
       return json({ ok: true });
     }
