@@ -8,8 +8,18 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur = c => (c / 100).toLocaleString('fr-FR', {style:'currency', currency:'EUR'}).replace(',00', '');
 const COM = .15;
-const CATS = {travaux:'Travaux', sortie:'Sortie / accompagnement', menage:'Ménage', jardin:'Jardinage', courses:'Courses', info:'Informatique'};
-const byPhoto = c => ['travaux','menage','jardin'].includes(c);
+// Types de missions, regroupés. photo = validation par photos avant/après, sinon par code.
+const GROUPS = [
+  ['Maison', [['menage','Ménage'], ['repassage','Repassage / linge'], ['repas','Préparation de repas'], ['courses','Courses / livraison']]],
+  ['Travaux', [['bricolage','Petit bricolage'], ['peinture','Peinture'], ['montage','Montage de meubles'], ['demenagement','Aide au déménagement'], ['jardin','Jardinage']]],
+  ['Compagnie', [['compagnie','Compagnie / discussion'], ['sortie','Sortie / balade'], ['rdv','Accompagnement à un rendez-vous'], ['animaux','Animaux (garde, promenade)']]],
+  ['Aide pratique', [['info','Informatique / téléphone'], ['administratif','Papiers / démarches'], ['cours','Cours / soutien scolaire']]],
+  ['Autre', [['autre','Autre besoin']]],
+];
+const CATS = Object.fromEntries(GROUPS.flatMap(g => g[1]));
+const PHOTO_CATS = ['menage','repassage','bricolage','peinture','montage','demenagement','jardin','travaux'];
+CATS.travaux = 'Travaux';
+const byPhoto = c => PHOTO_CATS.includes(c);
 const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
 const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial || '')}.`;
 const dt = d => new Date(d).toLocaleString('fr-FR', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
@@ -37,7 +47,7 @@ const pos = () => new Promise(r => {
 
 // ───────── Questionnaire facultatif ─────────
 const QUIZ = [
-  ['Quelles missions veux-tu faire ?', ['Bricolage','Peinture','Jardinage','Ménage','Courses','Accompagnement de personnes âgées',"Garde d'animaux",'Informatique','Déménagement']],
+  ['Quelles missions veux-tu faire ?', ['Ménage','Repassage','Repas','Courses','Bricolage','Peinture','Montage de meubles','Déménagement','Jardinage','Compagnie','Sorties / balades','Accompagnement aux rendez-vous',"Garde d'animaux",'Informatique','Papiers / démarches','Cours / soutien scolaire']],
   ['Ton expérience dans ces domaines ?', ["Moins d'un an",'1 à 3 ans','Plus de 5 ans',"C'était mon métier",'Formation pro','Pour ma famille et mes proches']],
   ['Des travaux que tu as déjà faits ?', ["Peinture d'un appartement",'Pose de parquet','Montage de meubles',"Entretien d'un jardin",'Aide à un déménagement','Petite plomberie']],
   ['Comment es-tu avec les gens ?', ['Patient','Ponctuel','Discret','Souriant',"À l'écoute","J'explique bien"]],
@@ -84,10 +94,13 @@ V.missions = async () => {
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
   return `${S.session ? '' : `<div class="visit"><span>Mode visite : tu peux regarder, pas agir.</span><a href="#inscription">S'inscrire</a></div>`}
-  <section class="hero"><h1>Un coup de main près de chez vous, par des gens vérifiés.</h1>
-  <p>Postule à une mission pour gagner de l'argent, ou publie ton besoin.</p>
-  <div class="trust"><div><b>Identité</b>Pièce, selfie, domicile, SMS</div><div><b>Paiement</b>Bloqué jusqu'à la validation</div><div><b>Litiges</b>Preuves photo, code et GPS</div></div></section>
-  <div class="chips">${[['all','Toutes'], ...Object.entries(CATS)].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
+  <section class="hero"><h1>L'aide du quotidien, par des personnes vérifiées près de chez vous.</h1>
+  <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
+  <div class="cta"><a class="btn" href="#publier">Publier un besoin</a><button class="btn alt" data-a="toList">Voir les missions</button></div>
+  <div class="trust"><div><b>Profils vérifiés</b>Pièce d'identité, selfie et domicile contrôlés</div><div><b>Vous payez après</b>L'argent reste bloqué jusqu'à votre accord</div><div><b>Jamais seul</b>Un souci ? On tranche avec photos, code et GPS</div></div>
+  <p class="pro">Vous avez du temps libre ? Rendez service près de chez vous, <b>contre rémunération</b>. <a href="#inscription">Devenir intervenant →</a></p></section>
+  <span id="missions-liste"></span>
+  <div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
   ${(list || []).map(m => `<a class="m" href="#mission-${m.id}"><span class="av">${ini(m.req)}</span><span class="t">
     <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
     <span class="tiny">${slot(m)} · vérifié à ${pct(m.req)} %</span></span><span class="p">${eur(m.price_cents)}</span></a>`).join('')
@@ -204,7 +217,8 @@ V.publier = async () => {
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Tu ne paies que quand tu acceptes quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
-  <label for="pc">Catégorie</label><select id="pc">${Object.entries(CATS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+  <label for="pc">Catégorie</label><select id="pc">${GROUPS.map(([g, items]) => `<optgroup label="${g}">${items.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</optgroup>`).join('')}</select>
+  <p class="tiny">Soins médicaux, garde d'enfants et conduite de personnes ne sont pas proposés : ce sont des métiers réglementés.</p>
   <label for="pt">Titre</label><input id="pt" maxlength="90" placeholder="Ex. Monter une armoire 2 portes">
   <label for="pd">Description précise</label><textarea id="pd" maxlength="2000" placeholder="Ce qu'il faut faire, le matériel fourni, l'accès…"></textarea>
   <label for="pp">Ton prix (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60">
@@ -334,6 +348,7 @@ function route() {
   const h = /access_token|error_description/.test(location.hash) ? 'inscription' : (location.hash.slice(1) || 'missions');
   const [name, id] = h.split('-');
   if (h === 'identite') return { name: 'inscription' };
+  if (name === 'missions') return { name: 'missions' };
   return { name: V[name] ? name : 'missions', id };
 }
 function navBar(cur) {
@@ -362,6 +377,7 @@ const frPhone = t => { const d = t.replace(/[\s.\-]/g, ''); if (/^0[67]\d{8}$/.t
 
 const A = {
   filter: x => { S.filter = x; render(); },
+  toList: () => document.getElementById('missions-liste')?.scrollIntoView({ behavior: 'smooth' }),
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
 
   async sendMail() {

@@ -90,3 +90,8 @@ nav svg{width:44px;height:28px;padding:3px 10px;border-radius:99px;fill:none;str
 .qq .chips{flex-wrap:wrap;overflow:visible;padding-top:10px}
 .sticky{position:sticky;top:63px;background:var(--bg);z-index:3;padding:10px 0;border-bottom:1px solid var(--line)}
 .ok{font-weight:600}
+
+.cta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
+.cta .btn{margin-top:0}
+.pro{font-size:13px;color:var(--mut);margin:16px 0 0;line-height:1.4}
+.pro a{font-weight:600;color:var(--ink)}
