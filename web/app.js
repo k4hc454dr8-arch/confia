@@ -103,7 +103,7 @@ V.missions = async () => {
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
   const waiting = await pendingAnswers();
-  return `${S.session ? '' : `<div class="visit"><span>Mode visite : vous pouvez regarder, pas agir.</span><a href="#inscription">S'inscrire</a></div>`}
+  return `${S.session ? '' : `<div class="visit"><span><b>Mode visiteur</b> · Inscrivez-vous pour accéder à toutes les fonctionnalités et réserver le meilleur prestataire près de chez vous.</span><a href="#inscription">S'inscrire</a></div>`}
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Confirmez qu'elle a eu lieu, ou signalez un problème. L'argent reste bloqué en attendant. →</span></a>` : ''}
   <section class="hero"><h1>L'aide du quotidien, par des personnes vérifiées près de chez vous.</h1>
   <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
