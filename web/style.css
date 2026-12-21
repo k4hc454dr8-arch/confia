@@ -112,3 +112,8 @@ nav svg{width:44px;height:28px;padding:3px 10px;border-radius:99px;fill:none;str
 .livebar{display:flex;align-items:center;gap:10px;background:#0b0b0b;color:#fff;border-radius:14px;padding:12px 14px;text-decoration:none;box-shadow:0 8px 24px #0005}
 .livebar span:not(.dot){flex:1;font-size:13px;line-height:1.3}
 .livebar span b{display:block;font-size:15px}
+
+img.av{object-fit:cover;padding:0}
+.av-xl{flex:none;width:84px;height:84px;border-radius:50%;object-fit:cover;background:var(--mint);display:grid;place-items:center;font-size:32px}
+.photo-pick{display:flex;gap:14px;align-items:center;margin-top:12px}
+.photo-pick .btn{width:auto;min-height:44px;display:inline-grid;margin-top:8px}

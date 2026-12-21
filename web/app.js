@@ -21,6 +21,7 @@ const PHOTO_CATS = ['menage','repassage','bricolage','peinture','montage','demen
 CATS.travaux = 'Travaux';
 const byPhoto = c => PHOTO_CATS.includes(c);
 const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
+const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
 const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial || '')}.`;
 const dt = d => new Date(d).toLocaleString('fr-FR', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 const hm = d => new Date(d).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
@@ -97,7 +98,7 @@ const split = (c, label = 'Vous recevez') => `<div class="split"><div><span>Prix
   <div class="tot"><span>${label}</span><b>${eur(c - Math.round(c * COM))}</b></div></div>`;
 
 V.missions = async () => {
-  let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(first_name,last_initial,id_verified,address_ok,rating,missions_done,quiz)')
+  let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(first_name,last_initial,avatar_url,id_verified,address_ok,rating,missions_done,quiz)')
     .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
@@ -111,7 +112,7 @@ V.missions = async () => {
   <p class="pro">Vous avez du temps libre ? Rendez service près de chez vous, <b>contre rémunération</b>. <a href="#inscription">Devenir intervenant →</a></p></section>
   <span id="missions-liste"></span>
   <div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
-  ${(list || []).map(m => `<a class="m" href="#mission-${m.id}"><span class="av">${ini(m.req)}</span><span class="t">
+  ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
     <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
     <span class="tiny">${slot(m)} · vérifié à ${pct(m.req)} %</span></span><span class="p">${eur(m.price_cents)}</span></a>`).join('')
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
@@ -137,7 +138,7 @@ V.mission = async id => {
   return `<a class="back" href="#missions">← Missions</a>
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
   <p class="tiny" style="margin:12px 0 0">${CATS[m.category]}</p><h2>${esc(m.title)}</h2>
-  <div class="card who"><span class="av">${ini(m.req)}</span><div style="flex:1"><b>${nm(m.req)}</b>
+  <div class="card who">${av(m.req)}<div style="flex:1"><b>${nm(m.req)}</b>
     <span class="tiny">${m.req?.rating ? '★ ' + String(m.req.rating).replace('.', ',') + ' · ' : ''}${m.req?.missions_done || 0} missions</span></div>
     <span class="badge">Vérifié ${pct(m.req)} %</span></div>
   <p style="white-space:pre-line">${esc(m.description)}</p>
@@ -151,7 +152,7 @@ V.mission = async id => {
 
 // Inscription : SMS → nom → identité (Stripe Identity) → justificatif de domicile
 V.inscription = async () => {
-  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
+  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone && S.me?.avatar_url) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
   const head = `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${Math.min(st, 4)} sur 4 · obligatoire</p>`;
   if (st === 1) return `${head}<h2>Votre adresse email</h2><p class="mut">Nous vous envoyons un email de confirmation tout de suite. Sans email confirmé, pas d'inscription.</p>
     <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" placeholder="prenom@exemple.fr" value="${esc(S.email || '')}">
@@ -160,7 +161,11 @@ V.inscription = async () => {
     ${S.mailSent ? `<div class="card"><b>Email envoyé à ${esc(S.email)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous reviendrez ici, connecté. Pensez à regarder dans les spams.</p></div>
     <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
     <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>` : ''}`;
-  if (st === 2) return `${head}<h2>Votre nom et votre mobile</h2><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre prénom et l'initiale de votre nom.</p>
+  if (st === 2) return `${head}<h2>Votre profil</h2>
+    <div class="photo-pick">${S.me?.avatar_url || S.newAvatar ? `<img class="av-xl" src="${esc(S.newAvatar || S.me.avatar_url)}" alt="Votre photo">` : '<span class="av-xl">📷</span>'}
+    <div><b>Photo de profil (obligatoire)</b><p class="tiny">Une vraie photo de votre visage, bien éclairée. Elle s'affiche à côté de vos missions et candidatures.</p>
+    <label class="btn alt" for="avf" style="margin:0">${S.me?.avatar_url || S.newAvatar ? 'Changer la photo' : 'Prendre ma photo'}</label><input id="avf" type="file" accept="image/*" capture="user" hidden data-avatar="1"></div></div>
+    <h3 style="margin-top:18px">Votre nom et votre mobile</h3><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre prénom et l'initiale de votre nom.</p>
     <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(S.me?.first_name)}">
     <label for="ln">Nom</label><input id="ln" autocomplete="family-name" value="${esc(S.priv?.last_name)}">
     <label for="tel">Mobile (obligatoire)</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.priv?.phone || '')}">
@@ -198,7 +203,7 @@ V.versements = async () => {
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
   const p = pct(S.me), ad = S.priv?.address_status;
-  return `<div class="card who" style="margin-top:16px"><span class="av">${ini(S.me)}</span><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
+  return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" capture="user" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
   <div class="info">${[
     ['Email confirmé', '✓'],
@@ -252,8 +257,8 @@ V.suivi = async () => {
   const uid = S.session.user.id;
   const [offers, myJobs, myMissions] = await Promise.all([
     sb.from('offers').select('*, missions(title, slot_start, slot_end, city)').eq('worker', uid).in('status', ['pending','refused']).order('created_at', {ascending:false}).limit(30),
-    sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial), req_p:profiles!jobs_requester_fkey(first_name,last_initial)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
-    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(first_name,last_initial,id_verified,address_ok,rating,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
+    sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial,avatar_url), req_p:profiles!jobs_requester_fkey(first_name,last_initial,avatar_url)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
+    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(first_name,last_initial,avatar_url,id_verified,address_ok,rating,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
   ]);
   const jobs = myJobs.data || [];
   const work = jobs.filter(j => j.worker === uid), asked = jobs.filter(j => j.requester === uid);
@@ -265,7 +270,7 @@ V.suivi = async () => {
     pics[j.id] = await Promise.all([j.before_path, j.after_path].map(async p => (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl));
 
   const badge = s => `<span class="badge ${s === 'disputed' ? 'r' : ['released','paid'].includes(s) ? '' : 'o'}">${JST[s]}</span>`;
-  const workCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
+  const workCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.req_p)}<h3>${esc(j.missions.title)}</h3></div>
     <p class="tiny">${nm(j.req_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
@@ -273,7 +278,7 @@ V.suivi = async () => {
     ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
     ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur votre compte') + `<button class="btn alt" data-a="review" data-x="${j.id}">Noter le demandeur</button>` : ''}
   </div>`;
-  const askCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
+  const askCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.worker_p)}<h3>${esc(j.missions.title)}</h3></div>
     <p class="tiny">${nm(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
     ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
@@ -290,7 +295,7 @@ V.suivi = async () => {
   </div>`;
   const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending');
     return `<div class="card"><span class="badge o">Ouverte</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · ${eur(m.price_cents)}</p>
-    ${os.length ? os.map(o => `<div class="who" style="margin-top:12px"><span class="av">${ini(o.w)}</span><div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">Vérifié ${pct(o.w)} %${o.w?.rating ? ' · ★ ' + o.w.rating : ''} · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}</div></div>
+    ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">Vérifié ${pct(o.w)} %${o.w?.rating ? ' · ★ ' + o.w.rating : ''} · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}</div></div>
       <div class="row2" style="margin-top:8px"><button class="btn" data-a="acceptOffer" data-x="${o.id}">Accepter</button><button class="btn alt" data-a="refuseOffer" data-x="${o.id}">Refuser</button></div>`).join('') : '<p class="tiny">En attente de candidatures…</p>'}
     <button class="btn red" data-a="cancelMission" data-x="${m.id}">Annuler la demande</button></div>`; };
 
@@ -390,7 +395,7 @@ async function liveBar(cur) {
 V.admin = async () => {
   if (!S.me?.is_admin) return '<p>Accès réservé.</p>';
   const stale = await (async () => {
-    const { data } = await sb.from('jobs').select('id, price_cents, requester, missions(title, slot_end), req_p:profiles!jobs_requester_fkey(first_name,last_initial), worker_p:profiles!jobs_worker_fkey(first_name,last_initial)').eq('status', 'paid');
+    const { data } = await sb.from('jobs').select('id, price_cents, requester, missions(title, slot_end), req_p:profiles!jobs_requester_fkey(first_name,last_initial,avatar_url), worker_p:profiles!jobs_worker_fkey(first_name,last_initial,avatar_url)').eq('status', 'paid');
     const late = (data || []).filter(j => Date.now() - Date.parse(j.missions.slot_end) > 24 * 3600000);
     if (!late.length) return [];
     const { data: phones } = await sb.from('profiles_private').select('id, phone').in('id', late.map(j => j.requester));
@@ -400,7 +405,7 @@ V.admin = async () => {
       <p>À relancer : <b>${nm(j.req_p)}</b>${ph[j.requester] ? ` · <a href="tel:${esc(ph[j.requester])}">${esc(ph[j.requester])}</a>` : ''}</p></div>`);
   })();
   const [{ data: ds }, { data: addr }] = await Promise.all([
-    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial), req_p:profiles!jobs_requester_fkey(first_name,last_initial))').eq('status', 'open').order('created_at'),
+    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial,avatar_url), req_p:profiles!jobs_requester_fkey(first_name,last_initial,avatar_url))').eq('status', 'open').order('created_at'),
     sb.from('profiles_private').select('id,last_name,address_doc_path').eq('address_status', 'pending').limit(30),
   ]);
   const cards = await Promise.all((ds || []).map(async d => {
@@ -493,6 +498,7 @@ const A = {
     const f = val('fn'), l = val('ln'), phone = frPhone(val('tel'));
     if (f.length < 2 || l.length < 2) return err('e3', 'Prénom et nom obligatoires.');
     if (!phone) return err('e3', 'Numéro de mobile français obligatoire (06 ou 07).');
+    if (!S.me?.avatar_url) return err('e3', 'Ajoutez votre photo de profil.');
     const uid = S.session.user.id;
     await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
     const { error } = await sb.from('profiles_private').update({ last_name: l, phone }).eq('id', uid);
@@ -634,7 +640,8 @@ const A = {
     if (error || !u) return toast('Fiche indisponible.');
     const doc = u.address_doc_path ? (await sb.storage.from('address-docs').createSignedUrl(u.address_doc_path, 900)).data?.signedUrl : null;
     const row = (a, b) => `<div><span>${a}</span><b>${b}</b></div>`;
-    sheet(`<h3>${esc(u.first_name)} ${esc(u.last_name)}</h3><div class="info">
+    sheet(`<div class="who">${u.avatar_url ? `<img class="av-xl" src="${esc(u.avatar_url)}" alt="">` : ''}<h3>${esc(u.first_name)} ${esc(u.last_name)}</h3></div>
+      ${u.avatar_url ? `<button class="btn alt" data-a="rmAvatar" data-x="${esc(u.id)}">Retirer cette photo (inappropriée)</button>` : ''}<div class="info">
       ${row('Email', `<a href="mailto:${esc(u.email)}">${esc(u.email)}</a>`)}
       ${row('Mobile', u.phone ? `<a href="tel:${esc(u.phone)}">${esc(u.phone)}</a>` : '—')}
       ${row('Inscrit le', dt(u.created_at))}
@@ -649,6 +656,7 @@ const A = {
       ${row('Cartons', u.excluded ? '🟥 exclu' : u.yellow_cards ? '🟨 × ' + u.yellow_cards : 'aucun')}
     </div>`);
   },
+  async rmAvatar(x) { await sb.rpc('admin_remove_avatar', { p_user: x }); sheet(''); toast('Photo retirée : la personne devra en remettre une.'); },
   async addrOk(x) { await sb.rpc('review_address', { p_user: x, p_ok: true }); render(); },
   async addrKo(x) { await sb.rpc('review_address', { p_user: x, p_ok: false }); render(); },
 };
@@ -660,6 +668,25 @@ function reportSheet(x, kind) {
 function updPct() { const p = pct(S.me); if ($('#qp')) { $('#qp').textContent = p + ' %'; $('#qb').style.width = p + '%'; } }
 async function saveQuiz() { await sb.from('profiles').update({ quiz: S.me.quiz || {} }).eq('id', S.session.user.id); navBar(route().name); }
 let qt; const saveQuizSoon = () => { clearTimeout(qt); qt = setTimeout(saveQuiz, 1200); };
+
+// Photo de profil : redimensionnée (512 px) puis envoyée dans le stockage public
+async function sendAvatar(input) {
+  const f = input.files?.[0]; if (!f) return;
+  try {
+    toast('Envoi de la photo…', 8000);
+    const img = await createImageBitmap(f);
+    const side = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 512;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 512, 512);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+    const path = `${S.session.user.id}/${Date.now()}.jpg`;
+    const up = await sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg' });
+    if (up.error) throw new Error("L'envoi de la photo a échoué.");
+    const url = sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+    const { error } = await sb.from('profiles').update({ avatar_url: url }).eq('id', S.session.user.id);
+    if (error) throw new Error("Enregistrement de la photo impossible.");
+    S.me.avatar_url = url; toast('✓ Photo enregistrée'); render();
+  } catch (e) { toast(e.message || 'Photo illisible, essayez une autre.'); }
+}
 
 // Photo avant / après : envoi dans le stockage privé puis enregistrement côté serveur
 async function sendProof(input) {
@@ -686,7 +713,7 @@ document.addEventListener('input', e => {
   const q = e.target.dataset.q; if (q === undefined || !S.me) return;
   const quiz = S.me.quiz = S.me.quiz || {}; (quiz[q] = quiz[q] || { c: [], t: '' }).t = e.target.value; updPct(); saveQuizSoon();
 });
-document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); });
+document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); });
 addEventListener('hashchange', () => { sheet(''); render(true); });
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
 
