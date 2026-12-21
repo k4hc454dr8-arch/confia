@@ -1,7 +1,10 @@
 // Emails automatiques (Resend). Appelée par la base de données à chaque événement important.
-import { admin, json, SITE_URL } from "../_shared/common.ts";
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.github.io/confia";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
-const FROM = Deno.env.get("RESEND_FROM") ?? "Confia <onboarding@resend.dev>";
+const FROM = Deno.env.get("RESEND_FROM") ?? "Confia <notifications@confia-service.fr>";
 const eur = (c: number) => (c / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
