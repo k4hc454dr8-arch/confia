@@ -117,3 +117,10 @@ img.av{object-fit:cover;padding:0}
 .av-xl{flex:none;width:84px;height:84px;border-radius:50%;object-fit:cover;background:var(--mint);display:grid;place-items:center;font-size:32px}
 .photo-pick{display:flex;gap:14px;align-items:center;margin-top:12px}
 .photo-pick .btn{width:auto;min-height:44px;display:inline-grid;margin-top:8px}
+
+.big-code{font-size:64px;padding:20px}
+.timeline{margin:14px 0 4px;display:grid;gap:10px}
+.tl{display:flex;gap:10px;align-items:flex-start;color:var(--mut)}
+.tl>span{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line);margin-top:3px}
+.tl.on{color:var(--ink)}.tl.on>span{background:#1f8a55;border-color:#1f8a55}
+.tl b{display:block;font-size:15px}

@@ -289,6 +289,7 @@ V.suivi = async () => {
     <p class="tiny">${nm(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
     ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
+    ${['paid','in_review'].includes(j.status) ? `<a class="btn" href="#encours-${j.id}">Ouvrir la mission</a>` : ''}
     ${['awaiting_payment','paid'].includes(j.status) && !j.started_at && !over(j) ? `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${Date.parse(j.missions.slot_start) - Date.now() < 24 * 3600000 ? 1 : ''}">Annuler la mission</button>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous avez été remboursé en totalité." : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus, le reste a été remboursé.` : 'Annulée et remboursée.'}</p>` : ''}
     ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${j.started_at ? `${nm(j.worker_p)} a commencé mais n'a pas encore terminé dans l'appli.` : `${nm(j.worker_p)} n'a pas signalé son arrivée. Sans réponse de votre part, vous serez remboursé automatiquement 2 h après la fin du créneau.`} Votre argent reste bloqué en attendant.</p>
@@ -364,6 +365,43 @@ V.travail = async id => {
     <button class="btn red" data-a="workerReport" data-x="${j.id}">Le demandeur refuse de donner le code</button>`;
 };
 
+// Écran « mission en cours » du demandeur : intervenant, arrivée, code en grand, validation, signalement
+V.encours = async id => {
+  const { data: j } = await sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial,avatar_url,rating,missions_done)').eq('id', id).single();
+  if (!j || j.requester !== S.session?.user.id) return '<p>Mission introuvable.</p>';
+  const m = j.missions, w = j.worker_p, now = Date.now();
+  const [{ data: ad }, { data: sec }] = await Promise.all([
+    sb.from('mission_private').select('address, lat, lng').eq('mission_id', j.mission_id).maybeSingle(),
+    sb.from('job_secrets').select('code').eq('job_id', j.id).maybeSingle(),
+  ]);
+  S.mapFor = { dest: ad?.lat ? [ad.lat, ad.lng] : null, arrived: j.start_lat ? [j.start_lat, j.start_lng] : null, noWatch: true,
+    caption: j.started_at ? `${w?.first_name || "L'intervenant"} a signalé son arrivée à ${hm(j.started_at)}.` : 'Lieu de la mission' };
+  const step = (on, t, sub) => `<div class="tl ${on ? 'on' : ''}"><span></span><div><b>${t}</b>${sub ? `<span class="tiny">${sub}</span>` : ''}</div></div>`;
+  let body = '';
+  if (j.status === 'paid') {
+    body = j.validation === 'code'
+      ? `<div class="step"><h3>Votre code de fin de mission</h3><p class="tiny">À la fin, <b>si tout s'est bien passé</b>, donnez ce code à ${nm(w)}. Il le saisit dans son appli pendant le créneau.</p><div class="code big-code">${esc(sec?.code || '····')}</div></div>`
+      : `<div class="step"><h3>Validation par photos</h3><p class="tiny">${nm(w)} prendra une photo avant et une photo après dans l'appli. Vous pourrez les vérifier ici, puis valider.</p></div>`;
+    if (over(j)) body += `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>`;
+    else body += `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`;
+    if (!j.started_at && !over(j)) body += `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${Date.parse(m.slot_start) - now < 24 * 3600000 ? 1 : ''}">Annuler la mission</button>`;
+  } else if (j.status === 'in_review') {
+    let pics = '';
+    if (j.before_path) {
+      const [b, a] = await Promise.all([j.before_path, j.after_path].map(async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null));
+      pics = `<div class="pics"><figure><div class="ill">${b ? `<img src="${esc(b)}" alt="Avant">` : ''}</div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>`;
+    }
+    body = `<div class="step"><h3>Mission terminée</h3>${pics}<p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(w)} est payé automatiquement.</p>
+      <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div></div>`;
+  } else body = `<div class="card"><b>${JST[j.status]}</b></div>`;
+  return `<a class="back" href="#suivi">← Suivi</a>
+    <div id="map" class="map"></div><p id="dist" class="tiny" style="margin:6px 0 0"></p>
+    <h2>${esc(m.title)}</h2><p class="tiny">${slot(m)}${ad?.address ? ' · ' + esc(ad.address) : ''}</p>
+    <div class="card who">${av(w)}<div style="flex:1"><b>${nm(w)}</b><span class="tiny">${w?.rating ? '★ ' + w.rating + ' · ' : ''}${w?.missions_done || 0} missions · identité vérifiée</span></div></div>
+    <div class="timeline">${step(true, 'Mission payée', 'Argent bloqué en sécurité')}${step(!!j.started_at, j.started_at ? `Arrivé à ${hm(j.started_at)}` : 'Arrivée de l\'intervenant', j.started_at ? 'Position enregistrée' : `Prévue à ${hm(m.slot_start)}`)}${step(!!j.ended_at, j.ended_at ? `Terminé à ${hm(j.ended_at)}` : 'Fin de mission', '')}${step(['released'].includes(j.status), 'Paiement versé', '')}</div>
+    ${body}`;
+};
+
 // Carte (Leaflet + OpenStreetMap) : position de l'intervenant et de l'adresse
 let mapObj, meMarker, watchId;
 function mountMap() {
@@ -374,6 +412,11 @@ function mountMap() {
   mapObj = L.map(el, { zoomControl: false, attributionControl: true }).setView(dest || [46.6, 2.4], dest ? 15 : 5);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapObj);
   if (dest) L.marker(dest).addTo(mapObj).bindPopup('Lieu de la mission');
+  if (S.mapFor?.arrived) {
+    L.circleMarker(S.mapFor.arrived, { radius: 9, color: '#0b0b0b', fillColor: '#2f9e64', fillOpacity: 1, weight: 3 }).addTo(mapObj).bindPopup("Point d'arrivée de l'intervenant");
+    if (dest) mapObj.fitBounds([S.mapFor.arrived, dest], { padding: [30, 30], maxZoom: 16 });
+  }
+  if (S.mapFor?.noWatch) { const d = document.getElementById('dist'); if (d) d.textContent = S.mapFor.caption || ''; return; }
   if (!navigator.geolocation) { document.getElementById('dist').textContent = 'Localisation indisponible sur cet appareil.'; return; }
   watchId = navigator.geolocation.watchPosition(p => {
     const me = [p.coords.latitude, p.coords.longitude];
@@ -389,14 +432,22 @@ function mountMap() {
 // Mission en cours pour l'intervenant (fenêtre : 1 h avant le début → 2 h après la fin)
 async function liveJob() {
   if (!S.session) return null;
-  const { data } = await sb.from('jobs').select('id, started_at, missions(title, slot_start, slot_end)').eq('worker', S.session.user.id).eq('status', 'paid');
+  const uid = S.session.user.id;
+  const { data } = await sb.from('jobs').select('id, worker, requester, status, started_at, missions(title, slot_start, slot_end)')
+    .or(`worker.eq.${uid},requester.eq.${uid}`).in('status', ['paid', 'in_review']);
   const now = Date.now();
-  return (data || []).find(j => now >= Date.parse(j.missions.slot_start) - 3600000 && (j.started_at || now <= Date.parse(j.missions.slot_end) + 2 * 3600000)) || null;
+  const j = (data || []).find(j => now >= Date.parse(j.missions.slot_start) - 3600000
+    && (j.status === 'in_review' ? j.requester === uid : (j.started_at || now <= Date.parse(j.missions.slot_end) + 2 * 3600000)));
+  if (!j) return null;
+  j.role = j.worker === uid ? 'worker' : 'requester';
+  j.href = j.role === 'worker' ? `#travail-${j.id}` : `#encours-${j.id}`;
+  return j;
 }
 async function liveBar(cur) {
   const el = document.getElementById('livebar'); if (!el) return;
-  const j = cur === 'travail' ? null : await liveJob();
-  el.innerHTML = j ? `<a class="livebar" href="#travail-${j.id}"><span class="dot"></span><span><b>${j.started_at ? 'Mission en cours' : "C'est l'heure de votre mission"}</b>${esc(j.missions.title)}</span><b>Ouvrir →</b></a>` : '';
+  const j = ['travail', 'encours'].includes(cur) ? null : await liveJob();
+  const label = !j ? '' : j.status === 'in_review' ? 'Mission terminée : à valider' : j.started_at ? 'Mission en cours' : "C'est l'heure de votre mission";
+  el.innerHTML = j ? `<a class="livebar" href="${j.href}"><span class="dot"></span><span><b>${label}</b>${esc(j.missions.title)}</span><b>Ouvrir →</b></a>` : '';
 }
 
 V.admin = async () => {
@@ -458,7 +509,7 @@ function route() {
 }
 function navBar(cur) {
   const it = [['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
-  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', travail:'suivi'};
+  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', travail:'suivi', encours:'suivi'};
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
   $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">${pct(S.me)} % vérifié</a>` : `<a class="sm" href="#inscription">S'inscrire</a>`;
@@ -471,7 +522,7 @@ async function render(scroll = false) {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
     $('#main').innerHTML = html;
-    if (r.name === 'travail') mountMap();
+    if (r.name === 'travail' || r.name === 'encours') mountMap();
     liveBar(r.name);
   } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>`; }
   if (scroll) scrollTo(0, 0);
@@ -737,7 +788,7 @@ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN
 (async () => {
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
   await loadMe();
-  if (!location.hash || location.hash === '#missions') { const lj = await liveJob(); if (lj) location.hash = `#travail-${lj.id}`; }
+  if (!location.hash || location.hash === '#missions') { const lj = await liveJob(); if (lj) location.hash = lj.href; }
   await render();
   // retour de la vérification d'identité : on actualise quelques fois le temps que Stripe confirme
   if (location.hash === '#identite-retour') { location.hash = '#inscription'; for (let i = 0; i < 6 && !S.me?.id_verified; i++) { await new Promise(r => setTimeout(r, 5000)); await reload(); } }
