@@ -37,7 +37,9 @@ Deno.serve(async (req) => {
       const norm = (x: string) => (x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
       const dob = o.dob ? `${o.dob.year}-${o.dob.month}-${o.dob.day}` : "";
       let hash: string | null = null;
-      if (o.last_name && o.first_name && dob) {
+      // En mode test, Stripe renvoie la même fausse identité à tous : le contrôle « un compte par personne »
+      // ne s'applique qu'en production (clés live).
+      if (event.livemode && o.last_name && o.first_name && dob) {
         const bytes = new TextEncoder().encode(`${norm(o.last_name)}|${norm(o.first_name)}|${dob}`);
         hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).map((b) => b.toString(16).padStart(2, "0")).join("");
       }
