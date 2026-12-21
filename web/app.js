@@ -125,6 +125,7 @@ V.mission = async id => {
   if (!S.session || !isVerified()) action = need('postuler');
   else if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
+  else if (S.me?.banned_until && Date.parse(S.me.banned_until) > Date.now()) action = `<div class="lock"><h3>🟨 Carton jaune</h3><p class="mut">Suite à une annulation de dernière minute ou une absence, vous pourrez proposer vos services à nouveau le ${dt(S.me.banned_until)}.</p></div>`;
   else if (!canWork()) action = `<div class="lock"><h3>Activez vos versements</h3><p class="mut">Pour être payé, ouvrez votre compte de versement sécurisé (IBAN vérifié par Stripe). C'est à faire une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
   else {
     const { data: o } = await sb.from('offers').select('*').eq('mission_id', id).eq('worker', S.session.user.id).maybeSingle();
@@ -204,6 +205,7 @@ V.profil = async () => {
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
     ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
     ['Questionnaire', `${nAns(S.me?.quiz)} / ${QUIZ.length}`],
+    ['Cartons jaunes', S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards}` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${isVerified() ? '' : '<a class="btn" href="#inscription">Terminer ma vérification</a>'}
   <a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer' : 'Remplir'} mon questionnaire</a></div>
@@ -240,7 +242,7 @@ V.publier = async () => {
   <div id="ep" class="err"></div><button class="btn" data-a="publish">Publier</button>`;
 };
 
-const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée — à réaliser', in_review:'En attente de validation', disputed:'Litige — arbitrage en cours', released:'Terminée — paiement versé', refunded:'Remboursée au demandeur', split:'Partagée 50/50', cancelled:'Annulée (non payée)'};
+const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée — à réaliser', in_review:'En attente de validation', disputed:'Litige — arbitrage en cours', released:'Terminée — paiement versé', refunded:'Remboursée au demandeur', split:'Partagée 50/50', cancelled:'Annulée'};
 
 V.suivi = async () => {
   if (!S.session) return need('suivre vos missions');
@@ -263,14 +265,18 @@ V.suivi = async () => {
   const workCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
     <p class="tiny">${nm(j.req_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
-    ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">Faire la mission</a>` : ''}
+    ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
+    ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : 'Mission annulée.'}</p>` : ''}
     ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
     ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur votre compte') + `<button class="btn alt" data-a="review" data-x="${j.id}">Noter le demandeur</button>` : ''}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<h3 style="margin-top:8px">${esc(j.missions.title)}</h3>
     <p class="tiny">${nm(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
     ${j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
-    ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${nm(j.worker_p)} n'a encore rien envoyé. Votre argent reste bloqué tant que vous n'avez pas répondu.</p>
+    ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
+    ${['awaiting_payment','paid'].includes(j.status) && !j.started_at && !over(j) ? `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${Date.parse(j.missions.slot_start) - Date.now() < 24 * 3600000 ? 1 : ''}">Annuler la mission</button>` : ''}
+    ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous avez été remboursé en totalité." : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus, le reste a été remboursé.` : 'Annulée et remboursée.'}</p>` : ''}
+    ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${j.started_at ? `${nm(j.worker_p)} a commencé mais n'a pas encore terminé dans l'appli.` : `${nm(j.worker_p)} n'a pas signalé son arrivée. Sans réponse de votre part, vous serez remboursé automatiquement 2 h après la fin du créneau.`} Votre argent reste bloqué en attendant.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>` : ''}
     ${j.status === 'paid' && !over(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
     ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
@@ -294,30 +300,89 @@ V.suivi = async () => {
   ${!asked.length && !myMissions.data?.length ? '<p class="mut">Aucune demande. <a href="#publier">Publier une demande</a></p>' : ''}`;
 };
 
+// Écran « mission en cours » de l'intervenant : carte, Commencer, preuves / code, Terminer, Annuler
 V.travail = async id => {
   const { data: j } = await sb.from('jobs').select('*, missions(*)').eq('id', id).single();
   if (!j || j.worker !== S.session?.user.id) return '<p>Mission introuvable.</p>';
-  const { data: ad } = await sb.from('mission_private').select('address').eq('mission_id', j.mission_id).maybeSingle();
-  const top = `<a class="back" href="#suivi">← Suivi</a><h2>${esc(j.missions.title)}</h2>
-    <div class="info"><div><span>Adresse</span><b>${esc(ad?.address || '—')}</b></div><div><span>Créneau</span><b>${slot(j.missions)}</b></div><div><span>Tu reçois</span><b>${eur(j.price_cents - j.fee_cents)}</b></div></div>`;
-  if (j.status !== 'paid') return top + `<div class="card"><b>${JST[j.status]}</b></div>`;
+  const { data: ad } = await sb.from('mission_private').select('address, lat, lng').eq('mission_id', j.mission_id).maybeSingle();
+  const m = j.missions, now = Date.now(), start = Date.parse(m.slot_start), end = Date.parse(m.slot_end);
+  S.mapFor = { dest: ad?.lat ? [ad.lat, ad.lng] : null };
+  const top = `<a class="back" href="#suivi">← Suivi</a>
+    <div id="map" class="map"></div><p id="dist" class="tiny" style="margin:6px 0 0">Localisation en cours…</p>
+    <h2>${esc(m.title)}</h2>
+    <div class="info"><div><span>Adresse</span><b>${esc(ad?.address || '—')}${ad?.address ? `<br><a class="tiny" href="https://maps.apple.com/?daddr=${encodeURIComponent(ad.address)}" target="_blank" rel="noopener">Itinéraire</a>` : ''}</b></div>
+    <div><span>Créneau</span><b>${slot(m)}</b></div><div><span>Vous recevez</span><b>${eur(j.price_cents - j.fee_cents)}</b></div></div>`;
+  if (j.status !== 'paid') return top + `<div class="card"><b>${JST[j.status]}</b>${j.started_at ? `<p class="tiny">Commencée à ${hm(j.started_at)}${j.ended_at ? ` · terminée à ${hm(j.ended_at)}` : ''}</p>` : ''}</div>`;
+
+  const lateCancel = start - now < 24 * 3600000;
+  const cancelBtn = `<button class="btn red" data-a="cancelJob" data-x="${j.id}" data-k="worker" data-late="${lateCancel ? 1 : ''}">Annuler la mission</button>`;
+
+  // 1) Pas encore commencée
+  if (!j.started_at) {
+    const can = now >= start - 3600000 && now <= end;
+    return top + `<div class="step"><span class="badge o">Étape 1 sur 2</span><h3>Commencer la mission</h3>
+      <p class="tiny">${can ? 'Touchez le bouton en arrivant sur place : votre heure et votre position sont enregistrées.' : now < start - 3600000 ? `Le bouton s'activera le ${dt(start - 3600000)} (1 h avant le début).` : 'Le créneau est terminé.'}</p>
+      <button class="btn big-go" data-a="startJob" data-x="${j.id}" ${can ? '' : 'disabled'}>▶ Commencer la mission</button></div>
+      ${cancelBtn}<p class="tiny">${lateCancel ? 'Attention : annuler moins de 24 h avant le début donne un carton jaune (pas de candidature pendant 48 h).' : "Annulation gratuite jusqu'à 24 h avant le début."}</p>`;
+  }
+
+  // 2) Commencée : terminer avec les photos ou le code
+  const head = `<div class="live"><span class="dot"></span> Mission commencée à ${hm(j.started_at)}</div>`;
   if (j.validation === 'photo') {
     const url = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
-    const [b, a] = await Promise.all([url(j.before_path), url(j.after_path)]);
-    return top + `<p class="mut">Prenez les photos avec l'appareil photo, au même endroit et sous le même angle. L'heure du serveur et votre position sont enregistrées.</p>
-    <div class="pics"><figure><div class="ill">${b ? `<img src="${esc(b)}" alt="Avant">` : ''}</div><figcaption>${b ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
-    <figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>${a ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
-    <label for="pb">1. Photo avant de commencer</label><input id="pb" type="file" accept="image/*" capture="environment" data-proof="before" data-job="${j.id}" ${j.before_path ? 'disabled' : ''}>
-    <label for="pa2">2. Photo une fois fini</label><input id="pa2" type="file" accept="image/*" capture="environment" data-proof="after" data-job="${j.id}" ${j.before_path && !j.after_path ? '' : 'disabled'}>
-    <button class="btn mint" data-a="submitPics" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>Envoyer pour validation</button>`;
+    const [bp, ap] = await Promise.all([url(j.before_path), url(j.after_path)]);
+    return top + head + `<div class="step"><span class="badge o">Étape 2 sur 2</span><h3>Terminer la mission</h3>
+    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. Heure du serveur et position enregistrées.</p>
+    <div class="pics"><figure><div class="ill">${bp ? `<img src="${esc(bp)}" alt="Avant">` : ''}</div><figcaption>${bp ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
+    <figure><div class="ill">${ap ? `<img src="${esc(ap)}" alt="Après">` : ''}</div><figcaption>${ap ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
+    <label for="pb">Photo avant de commencer le travail</label><input id="pb" type="file" accept="image/*" capture="environment" data-proof="before" data-job="${j.id}" ${j.before_path ? 'disabled' : ''}>
+    <label for="pa2">Photo une fois fini</label><input id="pa2" type="file" accept="image/*" capture="environment" data-proof="after" data-job="${j.id}" ${j.before_path && !j.after_path ? '' : 'disabled'}>
+    <button class="btn big-go" data-a="submitPics" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>■ Terminer la mission</button></div>`;
   }
   const { data: log } = await sb.from('code_attempts').select('*').eq('job_id', j.id).order('at');
-  return top + `<p class="mut">À la fin, le demandeur vous donne son code. Saisissez-le <b>pendant le créneau</b>. Ensuite il a 6 h pour confirmer, sinon vous êtes payé automatiquement.</p>
-    <label for="cd">Code de validation</label><input id="cd" inputmode="numeric" maxlength="4" placeholder="4 chiffres" ${(log || []).length >= 5 ? 'disabled' : ''}>
-    <div id="ec" class="err"></div><button class="btn mint" data-a="checkCode" data-x="${j.id}" ${(log || []).length >= 5 ? 'disabled' : ''}>Vérifier le code</button>
-    ${(log || []).length ? `<table class="log"><tr><th>Heure</th><th>Résultat</th></tr>${log.map(l => `<tr><td>${hm(l.at)}</td><td>${l.ok ? (l.in_slot ? 'Bon' : 'Bon, hors créneau') : 'Faux'}</td></tr>`).join('')}</table>` : ''}
+  const blocked = (log || []).length >= 5;
+  return top + head + `<div class="step"><span class="badge o">Étape 2 sur 2</span><h3>Terminer la mission</h3>
+    <p class="tiny">À la fin, le demandeur vous donne son code. Saisissez-le <b>pendant le créneau</b>. Il a ensuite 6 h pour confirmer, sinon vous êtes payé automatiquement.</p>
+    <label for="cd">Code de validation</label><input id="cd" inputmode="numeric" maxlength="4" placeholder="4 chiffres" ${blocked ? 'disabled' : ''}>
+    <div id="ec" class="err"></div><button class="btn big-go" data-a="checkCode" data-x="${j.id}" ${blocked ? 'disabled' : ''}>■ Terminer la mission</button>
+    ${(log || []).length ? `<table class="log"><tr><th>Heure</th><th>Résultat</th></tr>${log.map(l => `<tr><td>${hm(l.at)}</td><td>${l.ok ? (l.in_slot ? 'Bon' : 'Bon, hors créneau') : 'Faux'}</td></tr>`).join('')}</table>` : ''}</div>
     <button class="btn red" data-a="workerReport" data-x="${j.id}">Le demandeur refuse de donner le code</button>`;
 };
+
+// Carte (Leaflet + OpenStreetMap) : position de l'intervenant et de l'adresse
+let mapObj, meMarker, watchId;
+function mountMap() {
+  if (watchId != null) { navigator.geolocation?.clearWatch(watchId); watchId = null; }
+  const el = document.getElementById('map');
+  if (!el || !window.L) { mapObj = null; return; }
+  const dest = S.mapFor?.dest;
+  mapObj = L.map(el, { zoomControl: false, attributionControl: true }).setView(dest || [46.6, 2.4], dest ? 15 : 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapObj);
+  if (dest) L.marker(dest).addTo(mapObj).bindPopup('Lieu de la mission');
+  if (!navigator.geolocation) { document.getElementById('dist').textContent = 'Localisation indisponible sur cet appareil.'; return; }
+  watchId = navigator.geolocation.watchPosition(p => {
+    const me = [p.coords.latitude, p.coords.longitude];
+    if (!document.getElementById('map')) { navigator.geolocation.clearWatch(watchId); watchId = null; return; }
+    if (!meMarker || !mapObj.hasLayer(meMarker)) meMarker = L.circleMarker(me, { radius: 9, color: '#0b0b0b', fillColor: '#2f9e64', fillOpacity: 1, weight: 3 }).addTo(mapObj);
+    else meMarker.setLatLng(me);
+    const d = document.getElementById('dist');
+    if (dest) { const km = mapObj.distance(me, dest) / 1000; d.textContent = km < 0.15 ? 'Vous êtes sur place ✓' : `Vous êtes à ${km < 10 ? km.toFixed(1) : Math.round(km)} km du lieu de la mission.`; mapObj.fitBounds([me, dest], { padding: [30, 30], maxZoom: 16 }); }
+    else { d.textContent = 'Votre position est affichée sur la carte.'; mapObj.setView(me, 15); }
+  }, () => { const d = document.getElementById('dist'); if (d) d.textContent = 'Autorisez la localisation pour afficher votre position.'; }, { enableHighAccuracy: true, maximumAge: 15000 });
+}
+
+// Mission en cours pour l'intervenant (fenêtre : 1 h avant le début → 2 h après la fin)
+async function liveJob() {
+  if (!S.session) return null;
+  const { data } = await sb.from('jobs').select('id, started_at, missions(title, slot_start, slot_end)').eq('worker', S.session.user.id).eq('status', 'paid');
+  const now = Date.now();
+  return (data || []).find(j => now >= Date.parse(j.missions.slot_start) - 3600000 && (j.started_at || now <= Date.parse(j.missions.slot_end) + 2 * 3600000)) || null;
+}
+async function liveBar(cur) {
+  const el = document.getElementById('livebar'); if (!el) return;
+  const j = cur === 'travail' ? null : await liveJob();
+  el.innerHTML = j ? `<a class="livebar" href="#travail-${j.id}"><span class="dot"></span><span><b>${j.started_at ? 'Mission en cours' : "C'est l'heure de votre mission"}</b>${esc(j.missions.title)}</span><b>Ouvrir →</b></a>` : '';
+}
 
 V.admin = async () => {
   if (!S.me?.is_admin) return '<p>Accès réservé.</p>';
@@ -389,6 +454,8 @@ async function render(scroll = false) {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
     $('#main').innerHTML = html;
+    if (r.name === 'travail') mountMap();
+    liveBar(r.name);
   } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>`; }
   if (scroll) scrollTo(0, 0);
 }
@@ -469,7 +536,12 @@ const A = {
       slot_start: start.toISOString(), slot_end: end.toISOString(), photos,
     }).select('id').single();
     if (error) return err('ep', 'Publication refusée : vérifiez votre compte.');
-    await sb.from('mission_private').insert({ mission_id: m.id, address: addr });
+    let geo = {};
+    try {
+      const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q=${encodeURIComponent(addr + ', ' + city)}`)).json();
+      if (g[0]) geo = { lat: +g[0].lat, lng: +g[0].lon };
+    } catch {}
+    await sb.from('mission_private').insert({ mission_id: m.id, address: addr, ...geo });
     toast('Demande publiée.'); location.hash = `#mission-${m.id}`;
   },
 
@@ -507,7 +579,25 @@ const A = {
     const reason = val('rr'); if (reason.length < 5) return err('er', 'Expliquez en quelques mots.');
     await fn('job-action', { job_id: +x, action: k, reason }); sheet(''); toast("Signalement envoyé. L'argent reste bloqué jusqu'à la décision."); render();
   },
-  async submitPics(x) { await fn('job-action', { job_id: +x, action: 'submit' }); toast('Photos envoyées. Le demandeur a 6 h pour valider.'); location.hash = '#suivi'; },
+  async startJob(x) {
+    toast('Localisation…', 4000);
+    await fn('job-action', { job_id: +x, action: 'start', ...(await pos()) });
+    toast('✓ Mission commencée. Bon travail !'); render();
+  },
+  cancelJob(x, e, k, btn) {
+    const late = !!btn.dataset.late;
+    const msg = k === 'worker'
+      ? (late ? "Vous annulez moins de 24 h avant le début : vous recevrez un <b>carton jaune</b> et ne pourrez plus proposer vos services pendant <b>48 h</b>. Le demandeur est remboursé." : "Annulation gratuite. Le demandeur est remboursé et la mission est remise en ligne.")
+      : (late ? "Vous annulez moins de 24 h avant le début : <b>15 % du prix</b> sont retenus comme frais d'annulation. Le reste vous est remboursé." : "Annulation gratuite : vous êtes remboursé en totalité.");
+    sheet(`<h3>Annuler la mission ?</h3><p class="mut">${msg}</p><label for="cr">Raison (facultatif)</label><textarea id="cr" maxlength="500"></textarea>
+      <button class="btn red" data-a="cancelGo" data-x="${x}">Confirmer l'annulation</button>`);
+  },
+  async cancelGo(x) {
+    const r = await fn('job-action', { job_id: +x, action: 'cancel', reason: val('cr') });
+    sheet(''); toast(r.yellow_card ? 'Mission annulée. Carton jaune : candidatures bloquées 48 h.' : r.fee_cents ? `Mission annulée. ${eur(r.fee_cents)} de frais retenus, le reste est remboursé.` : 'Mission annulée.', 6000);
+    location.hash = '#suivi';
+  },
+  async submitPics(x) { await fn('job-action', { job_id: +x, action: 'submit', ...(await pos()) }); toast('Photos envoyées. Le demandeur a 6 h pour valider.'); location.hash = '#suivi'; },
   async checkCode(x) {
     const code = val('cd'); if (!/^\d{4}$/.test(code)) return err('ec', '4 chiffres.');
     const r = await fn('job-action', { job_id: +x, action: 'code', code, ...(await pos()) });
@@ -576,7 +666,9 @@ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN
 
 (async () => {
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
-  await loadMe(); await render();
+  await loadMe();
+  if (!location.hash || location.hash === '#missions') { const lj = await liveJob(); if (lj) location.hash = `#travail-${lj.id}`; }
+  await render();
   // retour de la vérification d'identité : on actualise quelques fois le temps que Stripe confirme
   if (location.hash === '#identite-retour') { location.hash = '#inscription'; for (let i = 0; i < 6 && !S.me?.id_verified; i++) { await new Promise(r => setTimeout(r, 5000)); await reload(); } }
 })();

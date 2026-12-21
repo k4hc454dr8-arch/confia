@@ -5,6 +5,10 @@ import Stripe from "npm:stripe@16.12.0";
 export const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.github.io/confia";
 export const REVIEW_HOURS = Number(Deno.env.get("REVIEW_HOURS") ?? "6"); // délai de validation
 export const MAX_CODE_TRIES = 5;
+export const LATE_CANCEL_HOURS = 24;      // annulation « au dernier moment » = moins de 24 h avant le début
+export const LATE_CANCEL_FEE = 0.15;      // frais pour le demandeur qui annule tard (part du prix gardée)
+export const BAN_HOURS = 48;              // carton jaune : pas de candidature pendant 48 h
+export const NO_SHOW_GRACE_HOURS = 2;     // sans « Commencer » 2 h après la fin du créneau = absence
 
 export const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -116,4 +120,22 @@ export async function splitHalf(jobId: number) {
 export async function openDispute(jobId: number, reason: string, openedBy: string | null) {
   await admin.from("jobs").update({ status: "disputed" }).eq("id", jobId);
   await admin.from("disputes").insert({ job_id: jobId, reason, opened_by: openedBy });
+}
+
+// Carton jaune : avertissement + interdiction de proposer ses services pendant BAN_HOURS
+export async function yellowCard(userId: string) {
+  const { data: p } = await admin.from("profiles").select("yellow_cards").eq("id", userId).single();
+  await admin.from("profiles").update({
+    yellow_cards: (p?.yellow_cards ?? 0) + 1,
+    banned_until: new Date(Date.now() + BAN_HOURS * 3600_000).toISOString(),
+  }).eq("id", userId);
+}
+
+// Remboursement (total ou partiel) d'une mission payée
+export async function refund(job: any, amount?: number) {
+  if (!job.payment_intent_id) return null;
+  const r = await stripe.refunds.create(
+    { payment_intent: job.payment_intent_id, ...(amount !== undefined ? { amount } : {}) },
+    { idempotencyKey: `cancel_refund_${job.id}` });
+  return r.id;
 }

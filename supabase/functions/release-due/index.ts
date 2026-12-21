@@ -1,6 +1,6 @@
 // Appelée automatiquement toutes les 15 minutes (GitHub Actions) :
 // paie les missions dont le délai de validation (6 h) est passé sans signalement.
-import { admin, json, releaseToWorker } from "../_shared/common.ts";
+import { admin, json, NO_SHOW_GRACE_HOURS, refund, releaseToWorker, yellowCard } from "../_shared/common.ts";
 
 Deno.serve(async (req) => {
   const { data: cfg } = await admin.from("app_config").select("value").eq("key", "cron_secret").single();
@@ -12,10 +12,29 @@ Deno.serve(async (req) => {
     try { await releaseToWorker(j.id); done.push(j.id); }
     catch (e) { console.error(j.id, e); failed.push(j.id); }
   }
+  // Intervenant absent : jamais touché « Commencer », créneau fini depuis NO_SHOW_GRACE_HOURS
+  // → remboursement total du demandeur + carton jaune à l'intervenant
+  const { data: paid } = await admin.from("jobs").select("*, missions(slot_end)").eq("status", "paid").is("started_at", null).limit(100);
+  const noShow: number[] = [];
+  for (const j of paid ?? []) {
+    if (Date.now() - Date.parse(j.missions.slot_end) < NO_SHOW_GRACE_HOURS * 3600_000) continue;
+    try {
+      await refund(j);
+      const { data: ok } = await admin.from("jobs").update({
+        status: "cancelled", cancel_reason: "no_show", cancel_fee_cents: 0, closed_at: new Date().toISOString(),
+      }).eq("id", j.id).eq("status", "paid").is("started_at", null).select("id");
+      if (ok?.length) {
+        await admin.from("missions").update({ status: "closed" }).eq("id", j.mission_id);
+        await yellowCard(j.worker);
+        noShow.push(j.id);
+      }
+    } catch (e) { console.error("no-show", j.id, e); }
+  }
+
   // paiements jamais faits : on libère la mission au bout de 24 h
   const old = new Date(Date.now() - 24 * 3600_000).toISOString();
   const { data: stale } = await admin.from("jobs").update({ status: "cancelled" })
     .eq("status", "awaiting_payment").lt("created_at", old).select("mission_id");
   for (const s of stale ?? []) await admin.from("missions").update({ status: "open" }).eq("id", s.mission_id);
-  return json({ released: done, failed, reopened: stale?.length ?? 0 });
+  return json({ released: done, failed, no_show: noShow, reopened: stale?.length ?? 0 });
 });

@@ -11,6 +11,9 @@ Application web installable sur iPhone et Android (bouton « Partager » → « 
 | Versements | Intervenant | Compte de versement Stripe (IBAN vérifié) obligatoire pour postuler. |
 | Candidature | Intervenant | Accepte le prix ou propose un autre prix avec un message. |
 | Paiement | Demandeur | Accepte une candidature → paie tout de suite par carte. L'argent reste bloqué chez Stripe. |
+| Mission en cours | Intervenant | Écran avec carte et position. **Commencer la mission** (dès 1 h avant), puis **Terminer** avec photos ou code. L'écran s'ouvre tout seul à l'heure prévue et reste affiché tant que la mission n'est pas commencée, terminée ou annulée. |
+| Annulation | Les deux | Intervenant : gratuite jusqu'à 24 h avant ; après, **carton jaune** + 48 h sans candidature. Demandeur : gratuite jusqu'à 24 h avant ; après, **15 % de frais**. |
+| Absence | Intervenant | Pas de « Commencer » 2 h après la fin du créneau → demandeur remboursé + carton jaune. |
 | Réalisation | Intervenant | Travaux / ménage / jardin : photo avant + photo après (heure du serveur + GPS). Sorties / courses / informatique : code à 4 chiffres saisi **pendant le créneau**. |
 | Validation | Demandeur | Une fois les photos ou le bon code envoyés : **6 heures** pour valider ou signaler. Sans réponse : paiement automatique à l'intervenant (prix − 15 %). |
 | Sans nouvelles | Demandeur / admin | Créneau passé et rien reçu de l'intervenant : l'argent reste bloqué. Le demandeur voit « La mission a-t-elle eu lieu ? » (Oui → paiement, Non → litige) et un bandeau à chaque ouverture. Après 24 h, la mission apparaît dans « Sans nouvelles » de l'espace admin, avec le téléphone du demandeur pour le relancer. |

@@ -1,7 +1,8 @@
 // Toutes les actions sur une mission en cours, vérifiées côté serveur :
 // photo avant / après, envoi pour validation, code, confirmation, signalement.
 import {
-  admin, currentUser, handler, HttpError, json, MAX_CODE_TRIES, openDispute, releaseToWorker, REVIEW_HOURS,
+  admin, currentUser, handler, HttpError, json, LATE_CANCEL_FEE, LATE_CANCEL_HOURS, MAX_CODE_TRIES, openDispute,
+  refund, releaseToWorker, REVIEW_HOURS, yellowCard,
 } from "../_shared/common.ts";
 
 const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOString();
@@ -9,16 +10,60 @@ const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOStrin
 Deno.serve(handler(async (req) => {
   const user = await currentUser(req);
   const body = await req.json();
-  const { data: job } = await admin.from("jobs").select("*, missions(slot_start, slot_end)").eq("id", body.job_id).single();
+  const { data: job } = await admin.from("jobs").select("*, missions(slot_start, slot_end, title)").eq("id", body.job_id).single();
   if (!job) throw new HttpError(404, "Mission introuvable.");
   const isWorker = job.worker === user.id, isRequester = job.requester === user.id;
   const lat = typeof body.lat === "number" ? body.lat : null;
   const lng = typeof body.lng === "number" ? body.lng : null;
 
+  const needStarted = () => { if (!job.started_at) throw new HttpError(409, "Touchez d'abord « Commencer la mission »."); };
+  const slotStart = Date.parse(job.missions.slot_start), slotEnd = Date.parse(job.missions.slot_end);
+
   switch (body.action) {
+    // L'intervenant commence la mission (à partir de 1 h avant le début, jusqu'à la fin du créneau)
+    case "start": {
+      if (!isWorker || job.status !== "paid") throw new HttpError(403, "Action impossible.");
+      if (job.started_at) throw new HttpError(409, "Mission déjà commencée.");
+      const now = Date.now();
+      if (now < slotStart - 3600_000) throw new HttpError(409, "Trop tôt : vous pourrez commencer 1 h avant le début.");
+      if (now > slotEnd) throw new HttpError(409, "Le créneau est terminé.");
+      await admin.from("jobs").update({ started_at: new Date().toISOString(), start_lat: lat, start_lng: lng }).eq("id", job.id);
+      return json({ ok: true });
+    }
+
+    // Annulation par l'intervenant ou le demandeur, tant que la mission n'a pas commencé
+    case "cancel": {
+      if (!isWorker && !isRequester) throw new HttpError(403, "Action impossible.");
+      if (!["awaiting_payment", "paid"].includes(job.status) || job.started_at)
+        throw new HttpError(409, "Cette mission ne peut plus être annulée.");
+      const late = slotStart - Date.now() < LATE_CANCEL_HOURS * 3600_000;
+      const reason = String(body.reason ?? "").trim().slice(0, 500) || null;
+      let fee = 0;
+      if (job.status === "paid") {
+        // l'intervenant annule : remboursement total ; le demandeur annule tard : frais retenus
+        fee = isRequester && late ? Math.round(job.price_cents * LATE_CANCEL_FEE) : 0;
+        await refund(job, fee ? job.price_cents - fee : undefined);
+      }
+      const { data: done } = await admin.from("jobs").update({
+        status: "cancelled", cancelled_by: user.id, cancel_reason: reason, cancel_fee_cents: fee,
+        closed_at: new Date().toISOString(),
+      }).eq("id", job.id).in("status", ["awaiting_payment", "paid"]).is("started_at", null).select("id");
+      if (!done?.length) throw new HttpError(409, "Mission déjà modifiée.");
+      if (isWorker) {
+        // la mission repart en ligne si le créneau n'est pas passé
+        await admin.from("missions").update({ status: slotStart > Date.now() ? "open" : "closed" }).eq("id", job.mission_id);
+        await admin.from("offers").update({ status: "withdrawn" }).eq("id", job.offer_id);
+        if (late) await yellowCard(user.id);
+      } else {
+        await admin.from("missions").update({ status: "cancelled" }).eq("id", job.mission_id);
+      }
+      return json({ ok: true, fee_cents: fee, yellow_card: isWorker && late });
+    }
+
     // L'intervenant a déposé une photo dans le stockage : on enregistre l'heure du serveur et la position
     case "proof": {
       if (!isWorker || job.status !== "paid" || job.validation !== "photo") throw new HttpError(403, "Action impossible.");
+      needStarted();
       const kind = body.kind === "after" ? "after" : "before";
       if (kind === "after" && !job.before_path) throw new HttpError(409, "Envoyez d'abord la photo avant.");
       if (job[`${kind}_path`]) throw new HttpError(409, "Photo déjà envoyée.");
@@ -35,13 +80,17 @@ Deno.serve(handler(async (req) => {
     // Photos avant + après envoyées : le demandeur a REVIEW_HOURS heures pour valider ou signaler
     case "submit": {
       if (!isWorker || job.status !== "paid" || !job.before_path || !job.after_path) throw new HttpError(409, "Il manque une photo.");
-      await admin.from("jobs").update({ status: "in_review", review_deadline: deadline() }).eq("id", job.id);
+      await admin.from("jobs").update({
+        status: "in_review", review_deadline: deadline(),
+        ended_at: new Date().toISOString(), end_lat: lat, end_lng: lng,
+      }).eq("id", job.id);
       return json({ ok: true, review_deadline: deadline() });
     }
 
     // Code donné par le demandeur à la fin de la mission
     case "code": {
       if (!isWorker || job.status !== "paid" || job.validation !== "code") throw new HttpError(403, "Action impossible.");
+      needStarted();
       const { count } = await admin.from("code_attempts").select("id", { count: "exact", head: true }).eq("job_id", job.id);
       if ((count ?? 0) >= MAX_CODE_TRIES) throw new HttpError(429, "Trop d'essais : la saisie est bloquée.");
       const entered = String(body.code ?? "").trim();
@@ -63,7 +112,10 @@ Deno.serve(handler(async (req) => {
         await openDispute(job.id, "Code bon mais saisi hors du créneau prévu.", null);
         return json({ result: "out_of_slot" });
       }
-      await admin.from("jobs").update({ status: "in_review", review_deadline: deadline() }).eq("id", job.id);
+      await admin.from("jobs").update({
+        status: "in_review", review_deadline: deadline(),
+        ended_at: new Date().toISOString(), end_lat: lat, end_lng: lng,
+      }).eq("id", job.id);
       return json({ result: "ok", review_deadline: deadline() });
     }
 
