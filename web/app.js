@@ -592,7 +592,7 @@ const A = {
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
 
   async sendMail() {
-    S.email = val('em').toLowerCase();
+    S.email = val('em').toLowerCase().replace(/\s/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(S.email)) return err('e1', 'Adresse email invalide.');
     const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
