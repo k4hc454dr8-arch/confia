@@ -21,6 +21,9 @@ const PHOTO_CATS = ['menage','repassage','bricolage','peinture','montage','demen
 CATS.travaux = 'Travaux';
 const byPhoto = c => PHOTO_CATS.includes(c);
 const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
+// Fiche d'une personne (photo, avis, réponses au questionnaire) : visible par ceux qui vont travailler avec elle
+const FICHES = [];
+const ficheLink = p => { FICHES.push(p); return `<button class="tiny" style="all:unset;color:var(--mint-d,#0a7);font-size:13px;cursor:pointer;display:block;margin-top:2px" data-a="fiche" data-x="${FICHES.length - 1}">Voir sa fiche ›</button>`; };
 const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
 const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial || '')}.`;
 const dt = d => new Date(d).toLocaleString('fr-FR', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
@@ -145,7 +148,7 @@ V.mission = async id => {
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
   <p class="tiny" style="margin:12px 0 0">${CATS[m.category]}</p><h2>${esc(m.title)}</h2>
   <div class="card who">${av(m.req)}<div style="flex:1"><b>${nm(m.req)}</b>
-    <span class="tiny">${m.req?.rating ? '★ ' + String(m.req.rating).replace('.', ',') + ' · ' : ''}${m.req?.missions_done || 0} missions</span></div>
+    <span class="tiny">${m.req?.rating ? '★ ' + String(m.req.rating).replace('.', ',') + ' · ' : ''}${m.req?.missions_done || 0} missions</span>${ficheLink(m.req)}</div>
     <span class="badge">Vérifié ${pct(m.req)} %</span></div>
   <p style="white-space:pre-line">${esc(m.description)}</p>
   ${m.photos?.slice(1).map(u => `<div class="ill" style="margin-top:10px"><img src="${esc(u)}" alt=""></div>`).join('') || ''}
@@ -235,7 +238,7 @@ V.inscription = async () => {
 
   // ── Compte actif : les 50 % restants ──
   const ad = S.priv?.address_status, p = pct(S.me);
-  return `<h2>Compte vérifié ✓</h2><p class="mut">Vous pouvez publier des demandes et postuler. Remplissez le questionnaire pour atteindre 100 % et inspirer davantage confiance.</p>
+  return `<h2>Compte vérifié ✓</h2><p class="mut">Votre compte est actif : vous pouvez dès maintenant publier des demandes et postuler. Les 30 % restants (le questionnaire) améliorent votre visibilité : ceux qui acceptent vos demandes ou vos services voient vos réponses sur votre fiche et savent à qui ils ont affaire.</p>
     <div class="card"><span class="mut">Profil complété</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div></div>
     <div class="card"><b>Adresse et justificatif de domicile${ad === 'ok' || ad === 'pending' ? '' : ' · +20 %'}</b>
     <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.priv?.postal_address || '')}</textarea>
@@ -243,7 +246,7 @@ V.inscription = async () => {
     ${ad === 'rejected' ? '<p class="tiny"><b>Votre justificatif a été refusé.</b> Envoyez un document récent, lisible et à votre nom.</p>' : ''}
     <label for="dom">Justificatif de domicile (facture ou avis d'imposition de moins de 3 mois)</label><input id="dom" type="file" accept="image/*,application/pdf">`}
     <div id="e4" class="err"></div><button class="btn mint" data-a="sendAddress">Enregistrer</button></div>
-    <a class="btn" href="#questionnaire">Questionnaire · +30 %</a>
+    <a class="btn" href="#questionnaire">Questionnaire · +30 % de visibilité</a>
     <a class="btn alt" href="#versements">Activer mes versements (pour être payé)</a>
     <a class="btn alt" href="#missions">Voir les missions</a>`;
 };
@@ -288,7 +291,7 @@ V.questionnaire = async () => {
   if (!S.session) return need('remplir votre profil');
   const q = S.me.quiz || {}, p = pct(S.me);
   return `<div class="sticky"><div style="display:flex;justify-content:space-between"><b>Questionnaire facultatif</b><b id="qp">${p} %</b></div><div class="bar" style="margin-top:8px"><i id="qb" style="width:${p}%"></i></div></div>
-  <p class="mut">Répondez à ce que vous voulez. Touchez les idées pour aller plus vite, ou écrivez avec vos mots. Plus votre profil est complet, plus vous êtes visible.</p>
+  <p class="mut">Facultatif, mais conseillé : vos réponses apparaissent sur votre fiche. Les personnes qui acceptent vos demandes ou vos services savent ainsi qui vous êtes, ce que vous savez faire et comment vous travaillez, pour que tout se passe bien. Plus votre profil est complet, plus vous êtes visible et choisi. Touchez les idées pour aller plus vite, ou écrivez avec vos mots.</p>
   ${QUIZ.map(([t, ch], i) => { const a = q[i] || {}; return `<div class="qq"><b>${i + 1}. ${t}</b>
     <div class="chips">${ch.map((c, k) => `<button class="chip ${(a.c || []).includes(c) ? 'on' : ''}" data-a="qc" data-x="${i}" data-k="${k}">${esc(c)}</button>`).join('')}</div>
     <textarea data-q="${i}" placeholder="Vos mots (facultatif)" aria-label="${esc(t)}">${esc(a.t)}</textarea></div>`; }).join('')}
@@ -359,7 +362,7 @@ V.suivi = async () => {
   </div>`;
   const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending');
     return `<div class="card"><span class="badge o">Ouverte</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · ${eur(m.price_cents)}</p>
-    ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">Vérifié ${pct(o.w)} %${o.w?.rating ? ' · ★ ' + o.w.rating : ''} · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}</div></div>
+    ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">Vérifié ${pct(o.w)} %${o.w?.rating ? ' · ★ ' + o.w.rating : ''} · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}${ficheLink(o.w)}</div></div>
       <div class="row2" style="margin-top:8px"><button class="btn" data-a="acceptOffer" data-x="${o.id}">Accepter</button><button class="btn alt" data-a="refuseOffer" data-x="${o.id}">Refuser</button></div>`).join('') : '<p class="tiny">En attente de candidatures…</p>'}
     <button class="btn red" data-a="cancelMission" data-x="${m.id}">Annuler la demande</button></div>`; };
 
@@ -636,6 +639,15 @@ const frPhone = t => { const d = t.replace(/[\s.\-]/g, ''); if (/^0[67]\d{8}$/.t
 
 const A = {
   filter: x => { S.filter = x; render(); },
+  fiche(x) {
+    const p = FICHES[+x]; if (!p) return;
+    const rows = QUIZ.map(([t], i) => { const a = (p.quiz || {})[i] || {}; const v = [...(a.c || []), (a.t || '').trim()].filter(Boolean);
+      return v.length ? `<div class="qq"><b>${esc(t)}</b><p class="tiny" style="margin:4px 0 0">${v.map(esc).join(' · ')}</p></div>` : ''; }).join('');
+    sheet(`<div class="who">${av(p, 'av-xl')}<div><h3 style="margin:0">${nm(p)}</h3>
+      <span class="tiny">Profil complété à ${pct(p)} %${p.rating ? ' · ★ ' + String(p.rating).replace('.', ',') : ''} · ${p.missions_done || 0} missions</span>
+      <span class="tiny" style="display:block">${p.id_verified ? "✓ Identité vérifiée" : ''}${p.address_ok ? ' · ✓ Domicile vérifié' : ''}</span></div></div>
+      ${rows || '<p class="mut">Cette personne n\'a pas encore rempli son questionnaire.</p>'}`);
+  },
   toList: () => document.getElementById('missions-liste')?.scrollIntoView({ behavior: 'smooth' }),
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
 
