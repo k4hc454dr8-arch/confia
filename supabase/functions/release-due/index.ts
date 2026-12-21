@@ -31,10 +31,20 @@ Deno.serve(async (req) => {
     } catch (e) { console.error("no-show", j.id, e); }
   }
 
+  // Relance quotidienne du demandeur : mission commencée, créneau passé, toujours sans réponse
+  const { data: waiting } = await admin.from("jobs").select("id, reminded_at, missions(slot_end)").eq("status", "paid").not("started_at", "is", null).limit(100);
+  const reminded: number[] = [];
+  for (const j of waiting ?? []) {
+    if (Date.now() < Date.parse((j as any).missions.slot_end)) continue;
+    if (j.reminded_at && Date.now() - Date.parse(j.reminded_at) < 24 * 3600_000) continue;
+    await admin.from("jobs").update({ reminded_at: new Date().toISOString() }).eq("id", j.id);
+    reminded.push(j.id);
+  }
+
   // paiements jamais faits : on libère la mission au bout de 24 h
   const old = new Date(Date.now() - 24 * 3600_000).toISOString();
   const { data: stale } = await admin.from("jobs").update({ status: "cancelled" })
     .eq("status", "awaiting_payment").lt("created_at", old).select("mission_id");
   for (const s of stale ?? []) await admin.from("missions").update({ status: "open" }).eq("id", s.mission_id);
-  return json({ released: done, failed, no_show: noShow, reopened: stale?.length ?? 0 });
+  return json({ released: done, failed, no_show: noShow, reminded, reopened: stale?.length ?? 0 });
 });
