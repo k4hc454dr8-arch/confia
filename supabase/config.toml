@@ -1,0 +1,12 @@
+project_id = "confia"
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = true
+
+# Stripe et la tâche automatique n'envoient pas de jeton utilisateur
+[functions.stripe-webhook]
+verify_jwt = false
+
+[functions.release-due]
+verify_jwt = false

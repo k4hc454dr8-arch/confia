@@ -1,0 +1,11 @@
+{
+  "name": "Confia",
+  "short_name": "Confia",
+  "description": "Services entre particuliers vérifiés",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#b8f5d0",
+  "lang": "fr",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
