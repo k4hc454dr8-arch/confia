@@ -77,9 +77,13 @@ async function finish(b: any) {
   if (s.status === "done") return json({ status: "done", email: s.email });
   if (s.status === "duplicate") return json({ status: "duplicate" });
   if (s.status === "identity_ok") return json({ status: "verified" });
-  const v: any = await stripe.identity.verificationSessions.retrieve(s.identity_session_id, { expand: ["verified_outputs", "verified_outputs.dob"] });
-  if (v.status === "requires_input" || v.status === "canceled") return json({ status: "failed" });
-  if (v.status !== "verified") return json({ status: "processing" });
+  const v0: any = await stripe.identity.verificationSessions.retrieve(s.identity_session_id);
+  // pas encore commencée ou abandonnée en route : on propose d'ouvrir / refaire la vérification
+  if (v0.status === "requires_input" && !v0.last_error) return json({ status: "not_started" });
+  if (v0.status === "requires_input" || v0.status === "canceled") return json({ status: "failed" });
+  if (v0.status !== "verified") return json({ status: "processing" });
+  let v: any = v0;
+  try { v = await stripe.identity.verificationSessions.retrieve(s.identity_session_id, { expand: ["verified_outputs", "verified_outputs.dob"] }); } catch (e) { console.error("expand", e); }
 
   // Une seule identité = un seul compte (contrôle actif en production ; en test Stripe donne la même fausse identité à tous)
   let hash: string | null = null;
