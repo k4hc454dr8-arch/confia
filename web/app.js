@@ -23,6 +23,8 @@ const byPhoto = c => PHOTO_CATS.includes(c);
 const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
 // Fiche d'une personne (photo, avis, réponses au questionnaire) : visible par ceux qui vont travailler avec elle
 const FICHES = [];
+const starTxt = p => p?.rating_count ? `★ ${String(p.rating).replace('.', ',')} (${p.rating_count} avis)` : 'Nouveau · pas encore noté';
+const rateBtn = (j, p) => !['released','split'].includes(j.status) ? '' : S.myReviews?.[j.id] ? `<p class="tiny">Vous avez noté ${nm(p)} : ${'★'.repeat(S.myReviews[j.id])}</p>` : `<button class="btn alt" data-a="review" data-x="${j.id}" data-k="${nm(p)}">Noter ${nm(p)}</button>`;
 const ficheLink = p => { FICHES.push(p); return `<button class="tiny" style="all:unset;color:var(--mint-d,#0a7);font-size:13px;cursor:pointer;display:block;margin-top:2px" data-a="fiche" data-x="${FICHES.length - 1}">Voir sa fiche ›</button>`; };
 const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
 const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial || '')}.`;
@@ -106,7 +108,7 @@ const split = (c, label = 'Vous recevez') => `<div class="split"><div><span>Prix
   <div class="tot"><span>${label}</span><b>${eur(c - Math.round(c * COM))}</b></div></div>`;
 
 V.missions = async () => {
-  let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(first_name,last_initial,avatar_url,id_verified,address_ok,rating,missions_done,quiz)')
+  let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)')
     .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
@@ -122,7 +124,7 @@ V.missions = async () => {
   <div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
   ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
     <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
-    <span class="tiny">${slot(m)} · vérifié à ${pct(m.req)} %</span></span><span class="p">${eur(m.price_cents)}</span></a>`).join('')
+    <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.price_cents)}</span></a>`).join('')
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 };
 
@@ -148,7 +150,7 @@ V.mission = async id => {
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
   <p class="tiny" style="margin:12px 0 0">${CATS[m.category]}</p><h2>${esc(m.title)}</h2>
   <div class="card who">${av(m.req)}<div style="flex:1"><b>${nm(m.req)}</b>
-    <span class="tiny">${m.req?.rating ? '★ ' + String(m.req.rating).replace('.', ',') + ' · ' : ''}${m.req?.missions_done || 0} missions</span>${ficheLink(m.req)}</div>
+    <span class="tiny">${starTxt(m.req)} · ${m.req?.missions_done || 0} missions</span>${ficheLink(m.req)}</div>
     <span class="badge">Vérifié ${pct(m.req)} %</span></div>
   <p style="white-space:pre-line">${esc(m.description)}</p>
   ${m.photos?.slice(1).map(u => `<div class="ill" style="margin-top:10px"><img src="${esc(u)}" alt=""></div>`).join('') || ''}
@@ -321,10 +323,12 @@ const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée 
 V.suivi = async () => {
   if (!S.session) return need('suivre vos missions');
   const uid = S.session.user.id;
+  const { data: mine } = await sb.from('reviews').select('job_id, stars').eq('author', uid);
+  S.myReviews = Object.fromEntries((mine || []).map(r => [r.job_id, r.stars]));
   const [offers, myJobs, myMissions] = await Promise.all([
     sb.from('offers').select('*, missions(title, slot_start, slot_end, city)').eq('worker', uid).in('status', ['pending','refused']).order('created_at', {ascending:false}).limit(30),
-    sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial,avatar_url), req_p:profiles!jobs_requester_fkey(first_name,last_initial,avatar_url)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
-    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(first_name,last_initial,avatar_url,id_verified,address_ok,rating,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
+    sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
+    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
   ]);
   const jobs = myJobs.data || [];
   const work = jobs.filter(j => j.worker === uid), asked = jobs.filter(j => j.requester === uid);
@@ -337,15 +341,15 @@ V.suivi = async () => {
 
   const badge = s => `<span class="badge ${s === 'disputed' ? 'r' : ['released','paid'].includes(s) ? '' : 'o'}">${JST[s]}</span>`;
   const workCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.req_p)}<h3>${esc(j.missions.title)}</h3></div>
-    <p class="tiny">${nm(j.req_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
+    <p class="tiny">${nm(j.req_p)} · ${starTxt(j.req_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.req_p)}
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : 'Mission annulée.'}</p>` : ''}
     ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
-    ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur votre compte') + `<button class="btn alt" data-a="review" data-x="${j.id}">Noter le demandeur</button>` : ''}
+    ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur votre compte') : ''}${rateBtn(j, j.req_p)}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.worker_p)}<h3>${esc(j.missions.title)}</h3></div>
-    <p class="tiny">${nm(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>
+    <p class="tiny">${nm(j.worker_p)} · ${starTxt(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.worker_p)}
     ${j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
     ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
     ${['paid','in_review'].includes(j.status) ? `<a class="btn" href="#encours-${j.id}">Ouvrir la mission</a>` : ''}
@@ -358,11 +362,11 @@ V.suivi = async () => {
     ${j.status === 'in_review' ? `${pics[j.id] ? `<div class="pics"><figure><div class="ill"><img src="${esc(pics[j.id][0])}" alt="Avant"></div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill"><img src="${esc(pics[j.id][1])}" alt="Après"></div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>` : '<p class="tiny">Code de validation saisi pendant le créneau.</p>'}
       <p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(j.worker_p)} est payé automatiquement.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
-    ${j.status === 'released' ? `<button class="btn alt" data-a="review" data-x="${j.id}">Noter ${nm(j.worker_p)}</button>` : ''}
+    ${rateBtn(j, j.worker_p)}
   </div>`;
   const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending');
     return `<div class="card"><span class="badge o">Ouverte</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · ${eur(m.price_cents)}</p>
-    ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">Vérifié ${pct(o.w)} %${o.w?.rating ? ' · ★ ' + o.w.rating : ''} · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}${ficheLink(o.w)}</div></div>
+    ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">${starTxt(o.w)} · profil ${pct(o.w)} % · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}${ficheLink(o.w)}</div></div>
       <div class="row2" style="margin-top:8px"><button class="btn" data-a="acceptOffer" data-x="${o.id}">Accepter</button><button class="btn alt" data-a="refuseOffer" data-x="${o.id}">Refuser</button></div>`).join('') : '<p class="tiny">En attente de candidatures…</p>'}
     <button class="btn red" data-a="cancelMission" data-x="${m.id}">Annuler la demande</button></div>`; };
 
@@ -567,7 +571,7 @@ V.admin = async () => {
       <p>À relancer : <b>${nm(j.req_p)}</b>${ph[j.requester] ? ` · <a href="tel:${esc(ph[j.requester])}">${esc(ph[j.requester])}</a>` : ''}</p></div>`);
   })();
   const [{ data: ds }, { data: addr }] = await Promise.all([
-    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(first_name,last_initial,avatar_url), req_p:profiles!jobs_requester_fkey(first_name,last_initial,avatar_url))').eq('status', 'open').order('created_at'),
+    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz))').eq('status', 'open').order('created_at'),
     sb.from('profiles_private').select('id,last_name,address_doc_path').eq('address_status', 'pending').limit(30),
   ]);
   const cards = await Promise.all((ds || []).map(async d => {
@@ -639,14 +643,17 @@ const frPhone = t => { const d = t.replace(/[\s.\-]/g, ''); if (/^0[67]\d{8}$/.t
 
 const A = {
   filter: x => { S.filter = x; render(); },
-  fiche(x) {
+  async fiche(x) {
     const p = FICHES[+x]; if (!p) return;
+    const { data: revs } = p.id ? await sb.from('reviews').select('stars, comment, created_at, a:profiles!reviews_author_fkey(first_name,last_initial)').eq('target', p.id).order('created_at', { ascending: false }).limit(10) : { data: [] };
+    const avis = (revs || []).map(r => `<div class="qq"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</b> <span class="tiny">${nm(r.a)} · ${new Date(r.created_at).toLocaleDateString('fr-FR')}</span>${r.comment ? `<p class="tiny" style="margin:4px 0 0">« ${esc(r.comment)} »</p>` : ''}</div>`).join('');
     const rows = QUIZ.map(([t], i) => { const a = (p.quiz || {})[i] || {}; const v = [...(a.c || []), (a.t || '').trim()].filter(Boolean);
       return v.length ? `<div class="qq"><b>${esc(t)}</b><p class="tiny" style="margin:4px 0 0">${v.map(esc).join(' · ')}</p></div>` : ''; }).join('');
     sheet(`<div class="who">${av(p, 'av-xl')}<div><h3 style="margin:0">${nm(p)}</h3>
-      <span class="tiny">Profil complété à ${pct(p)} %${p.rating ? ' · ★ ' + String(p.rating).replace('.', ',') : ''} · ${p.missions_done || 0} missions</span>
+      <span class="tiny"><b>${starTxt(p)}</b> · ${p.missions_done || 0} missions · profil ${pct(p)} %</span>
       <span class="tiny" style="display:block">${p.id_verified ? "✓ Identité vérifiée" : ''}${p.address_ok ? ' · ✓ Domicile vérifié' : ''}</span></div></div>
-      ${rows || '<p class="mut">Cette personne n\'a pas encore rempli son questionnaire.</p>'}`);
+      <h3 style="margin-top:16px">Avis</h3>${avis || '<p class="tiny">Pas encore d\'avis.</p>'}
+      <h3 style="margin-top:16px">Questionnaire</h3>${rows || '<p class="tiny">Pas encore rempli.</p>'}`);
   },
   toList: () => document.getElementById('missions-liste')?.scrollIntoView({ behavior: 'smooth' }),
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
@@ -856,17 +863,20 @@ const A = {
     else if (r.result === 'blocked') { toast('5 codes faux : saisie bloquée, litige ouvert.', 6000); location.hash = '#suivi'; }
     else { await render(); err('ec', `Code faux. Encore ${r.left} essai(s).`); }
   },
-  review(x) {
-    sheet(`<h3>Votre note</h3><div class="chips">${[1,2,3,4,5].map(n => `<button class="chip" data-a="star" data-x="${n}">${'★'.repeat(n)}</button>`).join('')}</div>
-    <label for="rc">Commentaire (facultatif)</label><textarea id="rc" maxlength="500"></textarea><div id="erv" class="err"></div>
-    <button class="btn" data-a="sendReview" data-x="${x}">Envoyer</button>`);
+  review(x, e, k) {
+    S.stars = 0;
+    sheet(`<h3>Notez ${esc(k || 'cette personne')}</h3><p class="tiny">Votre note et votre commentaire apparaissent sur sa fiche : les autres utilisateurs savent ainsi à qui ils ont affaire. Restez factuel et respectueux.</p>
+    <div class="chips">${[1,2,3,4,5].map(n => `<button class="chip" data-a="star" data-x="${n}">${'★'.repeat(n)}</button>`).join('')}</div>
+    <label for="rc">Commentaire (facultatif)</label><textarea id="rc" maxlength="500" placeholder="Ponctuel, soigneux, agréable…"></textarea><div id="erv" class="err"></div>
+    <button class="btn" data-a="sendReview" data-x="${x}">Envoyer ma note</button>`);
   },
   star(x, e, k, btn) { S.stars = +x; document.querySelectorAll('[data-a=star]').forEach(b => b.classList.toggle('on', b === btn)); },
   async sendReview(x) {
     if (!S.stars) return err('erv', 'Choisissez une note.');
     const { error } = await sb.rpc('leave_review', { p_job: +x, p_stars: S.stars, p_comment: val('rc') || null });
-    if (error) return err('erv', error.message.includes('duplicate') ? 'Vous avez déjà noté.' : error.message);
-    sheet(''); toast('Merci pour votre note.');
+    if (error) return err('erv', /duplicate|déjà/.test(error.message) ? 'Vous avez déjà noté cette mission.' : error.message);
+    S.myReviews = { ...(S.myReviews || {}), [x]: S.stars };
+    sheet(''); toast('Merci pour votre note.'); render();
   },
   async decide(x, e, k) {
     const label = { pay_worker: "payer l'intervenant", refund: 'rembourser le demandeur', split: 'partager 50/50' }[k];
