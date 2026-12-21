@@ -6,9 +6,11 @@ export const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.git
 export const REVIEW_HOURS = Number(Deno.env.get("REVIEW_HOURS") ?? "6"); // délai de validation
 export const MAX_CODE_TRIES = 5;
 export const LATE_CANCEL_HOURS = 24;      // annulation « au dernier moment » = moins de 24 h avant le début
-export const LATE_CANCEL_FEE = 0.15;      // frais pour le demandeur qui annule tard (part du prix gardée)
+export const LATE_CANCEL_FEE = 0.30;      // frais pour le demandeur qui annule tard : 30 % du prix…
+export const LATE_CANCEL_WORKER_SHARE = 0.15; // …dont 15 % reversés à l'intervenant qui s'était libéré (le reste pour Confia)
 export const BAN_HOURS = 48;              // carton jaune : pas de candidature pendant 48 h
 export const NO_SHOW_GRACE_HOURS = 2;     // sans « Commencer » 2 h après la fin du créneau = absence
+export const RED_CARD_AFTER = 2;          // 2 cartons jaunes = carton rouge (exclusion définitive)
 
 export const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
@@ -122,13 +124,33 @@ export async function openDispute(jobId: number, reason: string, openedBy: strin
   await admin.from("disputes").insert({ job_id: jobId, reason, opened_by: openedBy });
 }
 
-// Carton jaune : avertissement + interdiction de proposer ses services pendant BAN_HOURS
+// Carton jaune : avertissement + interdiction de proposer ses services pendant BAN_HOURS.
+// Au 2e carton jaune : carton rouge = exclusion définitive (missions ouvertes annulées, candidatures retirées).
 export async function yellowCard(userId: string) {
   const { data: p } = await admin.from("profiles").select("yellow_cards").eq("id", userId).single();
+  const cards = (p?.yellow_cards ?? 0) + 1;
+  const red = cards >= RED_CARD_AFTER;
   await admin.from("profiles").update({
-    yellow_cards: (p?.yellow_cards ?? 0) + 1,
-    banned_until: new Date(Date.now() + BAN_HOURS * 3600_000).toISOString(),
+    yellow_cards: cards,
+    banned_until: red ? "infinity" : new Date(Date.now() + BAN_HOURS * 3600_000).toISOString(),
+    ...(red ? { excluded: true, excluded_at: new Date().toISOString() } : {}),
   }).eq("id", userId);
+  if (red) {
+    await admin.from("missions").update({ status: "cancelled" }).eq("requester", userId).eq("status", "open");
+    await admin.from("offers").update({ status: "withdrawn" }).eq("worker", userId).eq("status", "pending");
+  }
+  return red;
+}
+
+// Dédommagement de l'intervenant (part des frais d'annulation tardive)
+export async function compensateWorker(job: any, amount: number) {
+  const { data } = await admin.from("profiles_private").select("stripe_account_id").eq("id", job.worker).single();
+  if (!data?.stripe_account_id || !job.charge_id || amount <= 0) return null;
+  const t = await stripe.transfers.create({
+    amount, currency: "eur", destination: data.stripe_account_id,
+    source_transaction: job.charge_id, transfer_group: `job_${job.id}`,
+  }, { idempotencyKey: `cancel_comp_${job.id}` });
+  return t.id;
 }
 
 // Remboursement (total ou partiel) d'une mission payée

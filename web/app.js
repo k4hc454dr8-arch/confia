@@ -125,6 +125,7 @@ V.mission = async id => {
   if (!S.session || !isVerified()) action = need('postuler');
   else if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
+  else if (S.me?.excluded) action = `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
   else if (S.me?.banned_until && Date.parse(S.me.banned_until) > Date.now()) action = `<div class="lock"><h3>🟨 Carton jaune</h3><p class="mut">Suite à une annulation de dernière minute ou une absence, vous pourrez proposer vos services à nouveau le ${dt(S.me.banned_until)}.</p></div>`;
   else if (!canWork()) action = `<div class="lock"><h3>Activez vos versements</h3><p class="mut">Pour être payé, ouvrez votre compte de versement sécurisé (IBAN vérifié par Stripe). C'est à faire une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
   else {
@@ -169,8 +170,9 @@ V.inscription = async () => {
     return `${head}<h2>Pièce d'identité + selfie</h2>
     <p class="mut">Vous photographiez votre pièce en direct, puis vous faites un selfie. Le visage est comparé automatiquement par Stripe Identity. Confia ne garde ni la photo de la pièce ni le selfie.</p>
     ${s === 'processing' ? `<div class="card"><b>Vérification en cours…</b><p class="tiny">En général moins de 2 minutes.</p><button class="btn alt" data-a="refresh">Actualiser</button></div>` : ''}
+    ${s === 'duplicate' ? `<div class="card"><b>Cette pièce d'identité est déjà utilisée par un autre compte.</b><p class="tiny">Un seul compte par personne. Si c'est une erreur, contactez Confia.</p></div>` : ''}
     ${s === 'failed' ? `<div class="card"><b>La vérification n'a pas marché.</b><p class="tiny">Photo floue, reflet ou visage différent. Réessayez dans un endroit bien éclairé.</p></div>` : ''}
-    <button class="btn" data-a="identity">${s === 'processing' ? 'Recommencer' : s === 'failed' ? 'Réessayer' : 'Vérifier mon identité'}</button>`;
+    ${s === 'duplicate' ? '' : `<button class="btn" data-a="identity">${s === 'processing' ? 'Recommencer' : s === 'failed' ? 'Réessayer' : 'Vérifier mon identité'}</button>`}`;
   }
   if (st === 4) return `${head}<h2>Justificatif de domicile</h2>
     <p class="mut">Facture d'énergie, d'internet ou avis d'imposition de moins de 3 mois, au même nom que la pièce. Seule l'équipe Confia peut le voir.</p>
@@ -205,7 +207,7 @@ V.profil = async () => {
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
     ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
     ['Questionnaire', `${nAns(S.me?.quiz)} / ${QUIZ.length}`],
-    ['Cartons jaunes', S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards}` : 'aucun'],
+    ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${isVerified() ? '' : '<a class="btn" href="#inscription">Terminer ma vérification</a>'}
   <a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer' : 'Remplir'} mon questionnaire</a></div>
@@ -226,6 +228,7 @@ V.questionnaire = async () => {
 };
 
 V.publier = async () => {
+  if (S.me?.excluded) return `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
@@ -491,7 +494,7 @@ const A = {
     const uid = S.session.user.id;
     await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
     const { error } = await sb.from('profiles_private').update({ last_name: l, phone }).eq('id', uid);
-    if (error) return err('e3', 'Enregistrement impossible, veuillez réessayer.');
+    if (error) return err('e3', /duplicate|unique/i.test(error.message) ? 'Ce numéro est déjà utilisé par un autre compte. Un seul compte par personne.' : 'Enregistrement impossible, veuillez réessayer.');
     await reload();
   },
   async identity() { const { url } = await fn('identity-start'); location.href = url; },
@@ -587,14 +590,14 @@ const A = {
   cancelJob(x, e, k, btn) {
     const late = !!btn.dataset.late;
     const msg = k === 'worker'
-      ? (late ? "Vous annulez moins de 24 h avant le début : vous recevrez un <b>carton jaune</b> et ne pourrez plus proposer vos services pendant <b>48 h</b>. Le demandeur est remboursé." : "Annulation gratuite. Le demandeur est remboursé et la mission est remise en ligne.")
-      : (late ? "Vous annulez moins de 24 h avant le début : <b>15 % du prix</b> sont retenus comme frais d'annulation. Le reste vous est remboursé." : "Annulation gratuite : vous êtes remboursé en totalité.");
+      ? (late ? `Vous annulez moins de 24 h avant le début : vous recevrez un <b>carton jaune</b> et ne pourrez plus proposer vos services pendant <b>48 h</b>.${S.me?.yellow_cards ? ' <b>Vous avez déjà un carton jaune : celui-ci entraîne votre exclusion définitive.</b>' : ' Au 2e carton jaune, le compte est exclu définitivement.'} Le demandeur est remboursé.` : "Annulation gratuite. Le demandeur est remboursé et la mission est remise en ligne.")
+      : (late ? "Vous annulez moins de 24 h avant le début : <b>30 % du prix</b> sont retenus comme frais d'annulation, dont la moitié dédommage l'intervenant qui s'était libéré. Les 70 % restants vous sont remboursés." : "Annulation gratuite : vous êtes remboursé en totalité.");
     sheet(`<h3>Annuler la mission ?</h3><p class="mut">${msg}</p><label for="cr">Raison (facultatif)</label><textarea id="cr" maxlength="500"></textarea>
       <button class="btn red" data-a="cancelGo" data-x="${x}">Confirmer l'annulation</button>`);
   },
   async cancelGo(x) {
     const r = await fn('job-action', { job_id: +x, action: 'cancel', reason: val('cr') });
-    sheet(''); toast(r.yellow_card ? 'Mission annulée. Carton jaune : candidatures bloquées 48 h.' : r.fee_cents ? `Mission annulée. ${eur(r.fee_cents)} de frais retenus, le reste est remboursé.` : 'Mission annulée.', 6000);
+    sheet(''); toast(r.red_card ? 'Mission annulée. Deuxième carton jaune : votre compte est exclu définitivement.' : r.yellow_card ? 'Mission annulée. Carton jaune : candidatures bloquées 48 h.' : r.fee_cents ? `Mission annulée. ${eur(r.fee_cents)} de frais retenus, le reste est remboursé.` : 'Mission annulée.', 6000);
     location.hash = '#suivi';
   },
   async submitPics(x) { await fn('job-action', { job_id: +x, action: 'submit', ...(await pos()) }); toast('Photos envoyées. Le demandeur a 6 h pour valider.'); location.hash = '#suivi'; },

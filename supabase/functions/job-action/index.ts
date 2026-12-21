@@ -1,7 +1,8 @@
 // Toutes les actions sur une mission en cours, vérifiées côté serveur :
 // photo avant / après, envoi pour validation, code, confirmation, signalement.
 import {
-  admin, currentUser, handler, HttpError, json, LATE_CANCEL_FEE, LATE_CANCEL_HOURS, MAX_CODE_TRIES, openDispute,
+  admin, compensateWorker, currentUser, handler, HttpError, json, LATE_CANCEL_FEE, LATE_CANCEL_HOURS, LATE_CANCEL_WORKER_SHARE,
+  MAX_CODE_TRIES, openDispute,
   refund, releaseToWorker, REVIEW_HOURS, yellowCard,
 } from "../_shared/common.ts";
 
@@ -38,11 +39,13 @@ Deno.serve(handler(async (req) => {
         throw new HttpError(409, "Cette mission ne peut plus être annulée.");
       const late = slotStart - Date.now() < LATE_CANCEL_HOURS * 3600_000;
       const reason = String(body.reason ?? "").trim().slice(0, 500) || null;
-      let fee = 0;
+      let fee = 0, red = false;
       if (job.status === "paid") {
         // l'intervenant annule : remboursement total ; le demandeur annule tard : frais retenus
         fee = isRequester && late ? Math.round(job.price_cents * LATE_CANCEL_FEE) : 0;
         await refund(job, fee ? job.price_cents - fee : undefined);
+        // l'intervenant qui s'était libéré touche sa part des frais
+        if (fee) await compensateWorker(job, Math.round(job.price_cents * LATE_CANCEL_WORKER_SHARE));
       }
       const { data: done } = await admin.from("jobs").update({
         status: "cancelled", cancelled_by: user.id, cancel_reason: reason, cancel_fee_cents: fee,
@@ -53,11 +56,11 @@ Deno.serve(handler(async (req) => {
         // la mission repart en ligne si le créneau n'est pas passé
         await admin.from("missions").update({ status: slotStart > Date.now() ? "open" : "closed" }).eq("id", job.mission_id);
         await admin.from("offers").update({ status: "withdrawn" }).eq("id", job.offer_id);
-        if (late) await yellowCard(user.id);
+        if (late) red = await yellowCard(user.id);
       } else {
         await admin.from("missions").update({ status: "cancelled" }).eq("id", job.mission_id);
       }
-      return json({ ok: true, fee_cents: fee, yellow_card: isWorker && late });
+      return json({ ok: true, fee_cents: fee, yellow_card: isWorker && late, red_card: red });
     }
 
     // L'intervenant a déposé une photo dans le stockage : on enregistre l'heure du serveur et la position
