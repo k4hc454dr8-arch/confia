@@ -68,3 +68,24 @@ begin
   where u.id = p_user;
   return r;
 end $$;
+
+-- (mise à jour) Étape adresse + justificatif juste après Stripe, avant l'email : de nouveau obligatoires
+alter table public.signups add column if not exists identity_hash text;
+alter table public.signups drop constraint if exists signups_status_check;
+alter table public.signups add constraint signups_status_check check (status in ('identity','identity_ok','duplicate','done'));
+create or replace function public.is_verified(uid uuid default auth.uid()) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from auth.users u
+    join profiles p on p.id = u.id
+    join profiles_private pp on pp.id = u.id
+    where u.id = uid
+      and (u.email_confirmed_at is not null or u.phone_confirmed_at is not null)
+      and coalesce(pp.phone, '') ~ '^\+33[67][0-9]{8}$'
+      and pp.birthdate is not null and pp.birthdate <= current_date - interval '18 years'
+      and coalesce(pp.postal_address, '') <> ''
+      and pp.address_status in ('pending','ok')
+      and p.id_verified
+      and not p.excluded
+  )
+$$;

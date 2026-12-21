@@ -59,12 +59,12 @@ const QUIZ = [
   ['Une phrase pour vous présenter', ['Bricoleur depuis toujours',"J'aime rendre service",'Sérieux et soigneux','Retraité actif','Étudiant motivé']],
 ];
 const nAns = q => QUIZ.filter((_, i) => { const a = (q || {})[i]; return a && ((a.c || []).length || (a.t || '').trim()); }).length;
-// Profil : inscription vérifiée (identité + email) = 50 % ; justificatif de domicile 20 % + questionnaire 30 % = les 50 % restants
+// Profil : identité vérifiée 50 % + adresse et justificatif 20 % (= 70 % à la fin de l'inscription) + questionnaire 30 %
 const pct = p => (p?.id_verified ? 50 : 0) + (p?.address_ok || p?._addrPending ? 20 : 0) + Math.round(nAns(p?.quiz) * 30 / QUIZ.length);
 
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
-const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && !S.me?.excluded && S.me?.id_verified);
+const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && ['pending','ok'].includes(S.priv?.address_status) && !S.me?.excluded && S.me?.id_verified);
 const canWork = () => isVerified() && S.priv?.payouts_enabled && S.priv?.location_consent_at;
 
 async function loadMe() {
@@ -162,7 +162,7 @@ const REG_KEY = 'confia_inscription';
 const regGet = () => { try { return JSON.parse(localStorage.getItem(REG_KEY) || 'null'); } catch { return null; } };
 const regSet = v => { try { v ? localStorage.setItem(REG_KEY, JSON.stringify(v)) : localStorage.removeItem(REG_KEY); } catch {} };
 const maxBirth = () => new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10);
-const steps3 = st => `<div class="steps">${[1,2,3].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${st} sur 3 · obligatoire</p>`;
+const steps3 = st => `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${st} sur 4 · obligatoire</p>`;
 const mailCodeBox = em => `<div class="card"><b>Email envoyé à ${esc(em)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous arrivez sur Confia, connecté. Pensez à regarder dans les spams.</p></div>
     <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
     <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>`;
@@ -176,7 +176,11 @@ V.inscription = async () => {
       <div id="e1" class="err"></div><button class="btn" data-a="loginMail">${S.mailSent ? "Renvoyer l'email" : 'Recevoir le lien de connexion'}</button>
       ${S.mailSent ? mailCodeBox(S.email) : ''}
       <button class="btn alt" data-a="toSignup">Créer un compte</button>`;
-    if (R?.state === 'mail') return `${steps3(3)}<h2>Dernière étape : votre email</h2><p class="mut">Votre identité est vérifiée ✓ Il reste à confirmer votre adresse email.</p>
+    if (R?.state === 'address') return `${steps3(3)}<h2>Votre adresse</h2><p class="mut">Identité vérifiée ✓ Indiquez votre adresse et ajoutez un justificatif de domicile de moins de 3 mois (facture d'énergie, d'internet ou avis d'imposition), au même nom que la pièce. Seule l'équipe Confia peut le voir.</p>
+      <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.regAddr || '')}</textarea>
+      <label for="dom">Justificatif de domicile (photo ou PDF)</label><input id="dom" type="file" accept="image/*,application/pdf">
+      <div id="e4" class="err"></div><button class="btn" data-a="regComplete">Valider et recevoir l'email de connexion</button>`;
+    if (R?.state === 'mail') return `${steps3(4)}<h2>Dernière étape : votre email</h2><p class="mut">Tout est prêt ✓ Il reste à confirmer votre adresse email pour ouvrir votre compte.</p>
       ${mailCodeBox(R.email)}<div id="e1" class="err"></div><button class="btn alt" data-a="resendReg">Renvoyer l'email</button>`;
     if (R?.state === 'identity') {
       const s = S.regStatus;
@@ -203,7 +207,7 @@ V.inscription = async () => {
     <div><p class="tiny" style="margin:0">Mettez-vous en valeur : une photo nette de votre visage, depuis vos fichiers ou prise maintenant.</p>
     <label class="btn alt" for="regf" style="margin:8px 0 0">${r.photo ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="regf" type="file" accept="image/*" hidden data-regphoto="1"></div></div>
     <div id="e3" class="err"></div><button class="btn" data-a="regStart">Valider et vérifier mon identité</button>
-    <p class="tiny">Ensuite : photo de votre pièce d'identité + selfie (Stripe Identity), puis email de confirmation.</p>
+    <p class="tiny">Ensuite : pièce d'identité + selfie (Stripe Identity), votre adresse avec un justificatif, puis l'email de connexion.</p>
     <button class="btn alt" data-a="toLogin">J'ai déjà un compte</button>`;
   }
 
@@ -231,9 +235,9 @@ V.inscription = async () => {
 
   // ── Compte actif : les 50 % restants ──
   const ad = S.priv?.address_status, p = pct(S.me);
-  return `<h2>Compte vérifié ✓</h2><p class="mut">Vous pouvez publier des demandes et postuler. Complétez votre profil pour inspirer davantage confiance.</p>
+  return `<h2>Compte vérifié ✓</h2><p class="mut">Vous pouvez publier des demandes et postuler. Remplissez le questionnaire pour atteindre 100 % et inspirer davantage confiance.</p>
     <div class="card"><span class="mut">Profil complété</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div></div>
-    <div class="card"><b>Informations supplémentaires · +20 %</b>
+    <div class="card"><b>Adresse et justificatif de domicile${ad === 'ok' || ad === 'pending' ? '' : ' · +20 %'}</b>
     <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.priv?.postal_address || '')}</textarea>
     ${ad === 'ok' ? '<p class="tiny">Justificatif de domicile validé ✓</p>' : ad === 'pending' ? '<p class="tiny">Justificatif de domicile envoyé, en contrôle.</p>' : `
     ${ad === 'rejected' ? '<p class="tiny"><b>Votre justificatif a été refusé.</b> Envoyez un document récent, lisible et à votre nom.</p>' : ''}
@@ -663,6 +667,28 @@ const A = {
     const { url } = await fn('signup', { action: 'retry', id: R.id, token: R.token }); location.href = url;
   },
   async regCheck() { await regFinish(); },
+  async regComplete(x, e, k, btn) {
+    const R = regGet(); if (!R) return render();
+    const addr = S.regAddr = val('pa0'), f = $('#dom').files?.[0];
+    if (addr.length < 8) return err('e4', 'Adresse postale complète obligatoire.');
+    if (!f) return err('e4', 'Ajoutez votre justificatif de domicile.');
+    let doc;
+    if (f.type === 'application/pdf') {
+      if (f.size > 8e6) return err('e4', 'Fichier trop lourd (8 Mo max).');
+      doc = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(f); });
+    } else {
+      try {
+        const img = await createImageBitmap(f), k2 = Math.min(1, 1800 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k2); c.height = Math.round(img.height * k2);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); doc = c.toDataURL('image/jpeg', 0.85);
+      } catch { return err('e4', 'Image illisible, essayez une autre photo ou un PDF.'); }
+    }
+    toast('Envoi du justificatif…', 8000);
+    const out = await fn('signup', { action: 'complete', id: R.id, token: R.token, postal_address: addr, doc }).catch(e2 => (err('e4', e2.message), null));
+    if (!out) return;
+    regSet({ ...R, state: 'mail' });
+    await sendRegMail(R.email); await render();
+  },
   regRestart() { regSet(null); S.regStatus = null; render(); },
   async resendReg() {
     const R = regGet(); if (!R) return render();
@@ -907,6 +933,12 @@ async function regPhoto(input) {
   } catch { toast('Photo illisible, essayez une autre.'); }
 }
 
+async function sendRegMail(email) {
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  if (error) toast(/rate|limit|seconds/i.test(error.message) ? "Trop d'emails envoyés : touchez « Renvoyer l'email » dans quelques minutes." : "L'envoi de l'email a échoué : touchez « Renvoyer l'email ».", 7000);
+  else toast('Email de connexion envoyé ✓', 6000);
+}
+
 // Retour de Stripe pendant l'inscription : si l'identité est vérifiée, le compte est créé et l'email de connexion part
 async function regFinish(tries = 1) {
   const R = regGet(); if (!R) return;
@@ -914,13 +946,8 @@ async function regFinish(tries = 1) {
   for (let i = 0; i < tries; i++) {
     let out; try { out = await fn('signup', { action: 'finish', id: R.id, token: R.token }); } catch (e) { S.regStatus = 'processing'; toast(e.message); break; }
     S.regStatus = out.status;
-    if (out.status === 'verified') {
-      regSet({ ...R, state: 'mail' });
-      const { error } = await sb.auth.signInWithOtp({ email: R.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
-      if (error) toast(/rate|limit|seconds/i.test(error.message) ? "Trop d'emails envoyés : touchez « Renvoyer l'email » dans quelques minutes." : "L'envoi de l'email a échoué : touchez « Renvoyer l'email ».", 7000);
-      else toast('Identité vérifiée ✓ Email de connexion envoyé.', 6000);
-      break;
-    }
+    if (out.status === 'verified') { regSet({ ...R, state: 'address' }); toast('Identité vérifiée ✓', 4000); break; }
+    if (out.status === 'done') { regSet({ ...R, state: 'mail' }); break; }
     if (out.status !== 'processing') break;
     if (i < tries - 1) await new Promise(r => setTimeout(r, 4000));
   }

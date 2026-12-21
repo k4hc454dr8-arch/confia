@@ -1,6 +1,7 @@
 // Inscription en 3 temps, AVANT la création du compte :
 //  start  : formulaire (nom, prénom, naissance, email, mobile, photo) -> session Stripe Identity (pièce + selfie)
-//  finish : au retour de Stripe, si l'identité est vérifiée -> création du compte (l'appli envoie ensuite l'email de connexion)
+//  finish   : au retour de Stripe, l'identité est-elle vérifiée ?
+//  complete : adresse postale + justificatif -> création du compte (l'appli envoie ensuite l'email de connexion)
 //  retry  : nouvelle tentative de vérification pour la même inscription
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import Stripe from "npm:stripe@16.12.0";
@@ -70,10 +71,12 @@ async function start(b: any) {
   return json({ id, token, url: await newSession(id) });
 }
 
+// Au retour de Stripe : identité vérifiée ? (le compte n'est pas encore créé)
 async function finish(b: any) {
   const s = await load(b);
-  if (s.status === "done") return json({ status: "verified", email: s.email });
+  if (s.status === "done") return json({ status: "done", email: s.email });
   if (s.status === "duplicate") return json({ status: "duplicate" });
+  if (s.status === "identity_ok") return json({ status: "verified" });
   const v: any = await stripe.identity.verificationSessions.retrieve(s.identity_session_id, { expand: ["verified_outputs", "verified_outputs.dob"] });
   if (v.status === "requires_input" || v.status === "canceled") return json({ status: "failed" });
   if (v.status !== "verified") return json({ status: "processing" });
@@ -86,18 +89,40 @@ async function finish(b: any) {
     const { data: other } = await db.from("profiles_private").select("id").eq("identity_hash", hash).maybeSingle();
     if (other) { await db.from("signups").update({ status: "duplicate" }).eq("id", s.id); return json({ status: "duplicate" }); }
   }
+  await db.from("signups").update({
+    status: "identity_ok", identity_hash: hash,
+    ...(v.livemode && o.first_name ? { first_name: o.first_name } : {}),
+    ...(v.livemode && o.last_name ? { last_name: o.last_name } : {}),
+  }).eq("id", s.id);
+  return json({ status: "verified" });
+}
+
+// Adresse postale + justificatif de domicile -> création du compte (l'appli envoie ensuite l'email de connexion)
+async function complete(b: any) {
+  const s = await load(b);
+  if (s.status === "done") return json({ status: "done", email: s.email });
+  if (s.status !== "identity_ok") return json({ error: "Vérifiez d'abord votre identité." }, 409);
+  const addr = clean(b.postal_address, 200);
+  if (addr.length < 8) return json({ error: "Adresse postale complète obligatoire." }, 400);
+  const m = /^data:(image\/jpeg|image\/png|application\/pdf);base64,(.+)$/.exec(String(b.doc ?? ""));
+  if (!m) return json({ error: "Ajoutez votre justificatif de domicile (photo ou PDF)." }, 400);
+  if (m[2].length > 11_000_000) return json({ error: "Fichier trop lourd (8 Mo max)." }, 400);
+
   const { data: created, error } = await db.auth.admin.createUser({ email: s.email, email_confirm: false });
   if (error || !created.user) return json({ error: "Cette adresse email a déjà un compte. Utilisez « J'ai déjà un compte »." }, 409);
   const uid = created.user.id;
-  const first = v.livemode && o.first_name ? o.first_name : s.first_name, last = v.livemode && o.last_name ? o.last_name : s.last_name;
-  await db.from("profiles").update({ first_name: first, last_initial: last.trim()[0].toUpperCase(), avatar_url: s.avatar_url, id_verified: true }).eq("id", uid);
+  const path = `${uid}/${Date.now()}-justificatif.${m[1] === "application/pdf" ? "pdf" : m[1] === "image/png" ? "png" : "jpg"}`;
+  const up = await db.storage.from("address-docs").upload(path, Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { contentType: m[1] });
+  if (up.error) { await db.auth.admin.deleteUser(uid); return json({ error: "L'envoi du justificatif a échoué, veuillez réessayer." }, 500); }
+  await db.from("profiles").update({ first_name: s.first_name, last_initial: s.last_name.trim()[0].toUpperCase(), avatar_url: s.avatar_url, id_verified: true }).eq("id", uid);
   const { error: e2 } = await db.from("profiles_private").update({
-    last_name: last, phone: s.phone, birthdate: s.birthdate, birth_city: s.birth_city, birth_country: s.birth_country,
-    identity_session_id: s.identity_session_id, identity_status: "verified", identity_hash: hash,
+    last_name: s.last_name, phone: s.phone, birthdate: s.birthdate, birth_city: s.birth_city, birth_country: s.birth_country,
+    identity_session_id: s.identity_session_id, identity_status: "verified", identity_hash: s.identity_hash,
+    postal_address: addr, address_doc_path: path, address_status: "pending",
   }).eq("id", uid);
-  if (e2) { await db.auth.admin.deleteUser(uid); return json({ error: "Ce numéro est déjà utilisé par un autre compte." }, 409); }
+  if (e2) { await db.auth.admin.deleteUser(uid); return json({ error: "Ce numéro ou cette identité est déjà utilisé par un autre compte." }, 409); }
   await db.from("signups").update({ status: "done", user_id: uid }).eq("id", s.id);
-  return json({ status: "verified", email: s.email });
+  return json({ status: "done", email: s.email });
 }
 
 Deno.serve(async (req) => {
@@ -106,6 +131,7 @@ Deno.serve(async (req) => {
     const b = await req.json();
     if (b.action === "start") return await start(b);
     if (b.action === "finish") return await finish(b);
+    if (b.action === "complete") return await complete(b);
     if (b.action === "retry") {
       const s = await load(b);
       if (s.status !== "identity") return json({ error: "Inscription déjà terminée." }, 409);
