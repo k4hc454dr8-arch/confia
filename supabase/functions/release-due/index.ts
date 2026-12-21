@@ -3,7 +3,8 @@
 import { admin, json, releaseToWorker } from "../_shared/common.ts";
 
 Deno.serve(async (req) => {
-  if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) return new Response("non", { status: 401 });
+  const { data: cfg } = await admin.from("app_config").select("value").eq("key", "cron_secret").single();
+  if (!cfg?.value || req.headers.get("x-cron-secret") !== cfg.value) return new Response("non", { status: 401 });
   const { data: due } = await admin.from("jobs").select("id")
     .eq("status", "in_review").lt("review_deadline", new Date().toISOString()).limit(50);
   const done: number[] = [], failed: number[] = [];

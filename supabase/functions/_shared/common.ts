@@ -2,11 +2,11 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import Stripe from "npm:stripe@16.12.0";
 
-export const SITE_URL = Deno.env.get("SITE_URL") ?? "";
+export const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.github.io/confia";
 export const REVIEW_HOURS = Number(Deno.env.get("REVIEW_HOURS") ?? "6"); // délai de validation
 export const MAX_CODE_TRIES = 5;
 
-export const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
+export const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
   httpClient: Stripe.createFetchHttpClient(),
 });

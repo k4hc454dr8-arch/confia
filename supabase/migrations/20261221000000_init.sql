@@ -3,7 +3,7 @@
 -- Tout ce qui touche à l'argent, aux codes et aux statuts passe par des
 -- fonctions serveur (Edge Functions avec la clé service_role) ou des RPC contrôlées.
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ───────────── Profils ─────────────
 -- Partie publique (visible par tous, même les visiteurs)
@@ -188,7 +188,7 @@ begin
           o.price_cents, round(o.price_cents * 0.15))
   returning id into j;
 
-  insert into job_secrets(job_id, code) values (j, lpad(((get_byte(gen_random_bytes(2),0)*256 + get_byte(gen_random_bytes(2),1)) % 10000)::text, 4, '0'));
+  insert into job_secrets(job_id, code) values (j, lpad(((get_byte(extensions.gen_random_bytes(2),0)*256 + get_byte(extensions.gen_random_bytes(2),1)) % 10000)::text, 4, '0'));
   update offers set status = case when id = o.id then 'accepted' else 'refused' end
     where mission_id = m.id and status = 'pending';
   update missions set status = 'assigned' where id = m.id;
