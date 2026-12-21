@@ -63,9 +63,25 @@ const QUIZ = [
   ['Vos disponibilités ?', ['Semaine en journée','Soirs','Week-ends','Vacances scolaires','Dépannages urgents']],
   ['Une phrase pour vous présenter', ['Bricoleur depuis toujours',"J'aime rendre service",'Sérieux et soigneux','Retraité actif','Étudiant motivé']],
 ];
-const nAns = q => QUIZ.filter((_, i) => { const a = (q || {})[i]; return a && ((a.c || []).length || (a.t || '').trim()); }).length;
+// Questions pour les demandeurs (clés r0, r1…) ; celles du dessus sont pour les intervenants (clés 0, 1…)
+const QUIZ_R = [
+  ['Quels services recherchez-vous ?', ['Ménage','Repassage','Repas','Courses','Bricolage','Peinture','Montage de meubles','Déménagement','Jardinage','Compagnie','Sorties / balades','Accompagnement aux rendez-vous',"Garde d'animaux",'Informatique','Papiers / démarches','Cours / soutien scolaire']],
+  ['À quelle fréquence ?', ['Une seule fois','Chaque semaine','Chaque mois','Selon les besoins']],
+  ['Votre logement ?', ['Appartement','Maison','Avec jardin','Étage sans ascenseur','Stationnement facile','Stationnement difficile']],
+  ['Des animaux chez vous ?', ['Chien','Chat','Autre animal','Aucun']],
+  ['Ce qui compte le plus pour vous ?', ['Ponctualité','Discrétion','Travail soigné','Bon contact','Rapidité','Patience']],
+  ['Une phrase pour vous présenter', ['Famille avec enfants','Personne âgée','Actif pressé','Personne à mobilité réduite','Propriétaire']],
+];
+const ROLES = { r: 'Je cherche de l\'aide (demandeur)', w: 'Je propose mes services (intervenant)', rw: 'Les deux' };
+// Liste des questions selon le rôle choisi
+const qList = q => { const role = (q || {}).role || 'w';
+  const W = QUIZ.map(([t, ch], i) => ({ key: String(i), t, ch })), R = QUIZ_R.map(([t, ch], i) => ({ key: 'r' + i, t, ch }));
+  return role === 'r' ? R : role === 'rw' ? [...R, ...W] : W; };
+const answered = (q, key) => { const a = (q || {})[key]; return !!(a && ((a.c || []).length || (a.t || '').trim())); };
+const nAns = q => qList(q).filter(x => answered(q, x.key)).length;
+const nTot = q => qList(q).length;
 // Profil : identité vérifiée 50 % + adresse et justificatif 20 % (= 70 % à la fin de l'inscription) + questionnaire 30 %
-const pct = p => (p?.id_verified ? 50 : 0) + (p?.address_ok || p?._addrPending ? 20 : 0) + Math.round(nAns(p?.quiz) * 30 / QUIZ.length);
+const pct = p => (p?.id_verified ? 50 : 0) + (p?.address_ok || p?._addrPending ? 20 : 0) + Math.round(nAns(p?.quiz) * 30 / nTot(p?.quiz));
 
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
@@ -244,6 +260,9 @@ V.inscription = async () => {
 
   // ── Compte actif : les 50 % restants ──
   const ad = S.priv?.address_status, p = pct(S.me);
+  if (p >= 100) return `<h2>Profil complet ✓</h2><p class="mut">Votre profil est complété à 100 % : vous avez le maximum de visibilité. Les autres utilisateurs voient sur votre fiche votre identité vérifiée, vos avis et vos réponses.</p>
+    <div class="card"><span class="mut">Profil complété</span><div class="big">100 %</div><div class="bar" style="margin-top:10px"><i style="width:100%"></i></div></div>
+    <a class="btn" href="#missions">Voir les missions</a><a class="btn alt" href="#publier">Publier une demande</a><a class="btn alt" href="#versements">Mes versements</a><a class="btn alt" href="#questionnaire">Modifier mon questionnaire</a>`;
   return `<h2>Compte vérifié ✓</h2><p class="mut">Votre compte est actif : vous pouvez dès maintenant publier des demandes et postuler. Les 30 % restants (le questionnaire) améliorent votre visibilité : ceux qui acceptent vos demandes ou vos services voient vos réponses sur votre fiche et savent à qui ils ont affaire.</p>
     <div class="card"><span class="mut">Profil complété</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div></div>
     <div class="card"><b>Adresse et justificatif de domicile${ad === 'ok' || ad === 'pending' ? '' : ' · +20 %'}</b>
@@ -283,11 +302,11 @@ V.profil = async () => {
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
     ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
     ['Partage de position', S.priv?.location_consent_at ? '✓ accepté' : 'non accepté'],
-    ['Questionnaire', `${nAns(S.me?.quiz)} / ${QUIZ.length}`],
+    ['Questionnaire', `${nAns(S.me?.quiz)} / ${nTot(S.me?.quiz)}`],
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
-  <a class="btn" href="#inscription">${isVerified() ? 'Compléter mon profil' : 'Terminer ma vérification'}</a>
-  <a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer' : 'Remplir'} mon questionnaire</a></div>
+  ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
+  <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
   <a class="btn alt" href="#versements">Mes versements</a>
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
   <button class="btn red" data-a="logout">Se déconnecter</button>`;
@@ -296,12 +315,13 @@ V.profil = async () => {
 V.questionnaire = async () => {
   if (!S.session) return need('remplir votre profil');
   const q = S.me.quiz || {}, p = pct(S.me);
+  const roleBox = `<div class="qq"><b>Vous êtes…</b><div class="chips">${Object.entries(ROLES).map(([k, l]) => `<button class="chip ${q.role === k ? 'on' : ''}" data-a="qrole" data-x="${k}">${l}</button>`).join('')}</div></div>`;
   return `<div class="sticky"><div style="display:flex;justify-content:space-between"><b>Questionnaire facultatif</b><b id="qp">${p} %</b></div><div class="bar" style="margin-top:8px"><i id="qb" style="width:${p}%"></i></div></div>
-  <p class="mut">Facultatif, mais conseillé : vos réponses apparaissent sur votre fiche. Les personnes qui acceptent vos demandes ou vos services savent ainsi qui vous êtes, ce que vous savez faire et comment vous travaillez, pour que tout se passe bien. Plus votre profil est complet, plus vous êtes visible et choisi. Touchez les idées pour aller plus vite, ou écrivez avec vos mots.</p>
-  ${QUIZ.map(([t, ch], i) => { const a = q[i] || {}; return `<div class="qq"><b>${i + 1}. ${t}</b>
-    <div class="chips">${ch.map((c, k) => `<button class="chip ${(a.c || []).includes(c) ? 'on' : ''}" data-a="qc" data-x="${i}" data-k="${k}">${esc(c)}</button>`).join('')}</div>
-    <textarea data-q="${i}" placeholder="Vos mots (facultatif)" aria-label="${esc(t)}">${esc(a.t)}</textarea></div>`; }).join('')}
-  <button class="btn" data-a="saveQuiz">Enregistrer</button>`;
+  <p class="mut">Facultatif, mais conseillé : vos réponses apparaissent sur votre fiche. Les personnes avec qui vous travaillez savent ainsi qui vous êtes et ce que vous attendez ou savez faire, pour que tout se passe bien. Touchez les idées pour aller plus vite, ou écrivez avec vos mots.</p>
+  ${roleBox}
+  ${!q.role && !nAns(q) ? '<p class="tiny">Choisissez d\'abord votre profil : les questions s\'adaptent.</p>' : qList(q).map((x, i) => { const a = q[x.key] || {}; return `<div class="qq"><b>${i + 1}. ${x.t}</b>
+    <div class="chips">${x.ch.map((c, k) => `<button class="chip ${(a.c || []).includes(c) ? 'on' : ''}" data-a="qc" data-x="${x.key}" data-k="${k}">${esc(c)}</button>`).join('')}</div>
+    <textarea data-q="${x.key}" placeholder="Vos mots (facultatif)" aria-label="${esc(x.t)}">${esc(a.t)}</textarea></div>`; }).join('') + '<button class="btn" data-a="saveQuiz">Enregistrer</button>'}`;
 };
 
 V.publier = async () => {
@@ -624,7 +644,7 @@ function navBar(cur) {
   const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', travail:'suivi', encours:'suivi'};
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
-  $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">${pct(S.me)} % vérifié</a>` : `<a class="sm" href="#inscription">S'inscrire</a>`;
+  $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm" href="#inscription">S'inscrire</a>`;
 }
 let rendering = 0;
 async function render(scroll = false) {
@@ -651,7 +671,7 @@ const A = {
     const p = FICHES[+x]; if (!p) return;
     const { data: revs } = p.id ? await sb.from('reviews').select('stars, comment, created_at, a:profiles!reviews_author_fkey(first_name,last_initial)').eq('target', p.id).order('created_at', { ascending: false }).limit(10) : { data: [] };
     const avis = (revs || []).map(r => `<div class="qq"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</b> <span class="tiny">${nm(r.a)} · ${new Date(r.created_at).toLocaleDateString('fr-FR')}</span>${r.comment ? `<p class="tiny" style="margin:4px 0 0">« ${esc(r.comment)} »</p>` : ''}</div>`).join('');
-    const rows = QUIZ.map(([t], i) => { const a = (p.quiz || {})[i] || {}; const v = [...(a.c || []), (a.t || '').trim()].filter(Boolean);
+    const rows = [...QUIZ_R.map(([t], i) => ['r' + i, t]), ...QUIZ.map(([t], i) => [String(i), t])].map(([key, t]) => { const a = (p.quiz || {})[key] || {}; const v = [...(a.c || []), (a.t || '').trim()].filter(Boolean);
       return v.length ? `<div class="qq"><b>${esc(t)}</b><p class="tiny" style="margin:4px 0 0">${v.map(esc).join(' · ')}</p></div>` : ''; }).join('');
     sheet(`<div class="who">${av(p, 'av-xl')}<div><h3 style="margin:0">${nm(p)}</h3>
       <span class="tiny"><b>${starTxt(p)}</b> · ${p.missions_done || 0} missions · profil ${pct(p)} %</span>
@@ -759,6 +779,13 @@ const A = {
     await reload(); toast(f ? 'Justificatif envoyé, il sera contrôlé.' : '✓ Adresse enregistrée');
   },
   async consentLoc() {
+    // on demande vraiment l'autorisation au téléphone ; sans elle, l'accord n'est pas enregistré
+    if (!navigator.geolocation) return toast("Ce navigateur ne permet pas la localisation.", 6000);
+    toast('Votre téléphone va demander l\'autorisation : touchez « Autoriser ».', 6000);
+    const okLoc = await new Promise(res => navigator.geolocation.getCurrentPosition(() => res(true), e2 => res(e2.code === 1 ? 'denied' : 'error'), { enableHighAccuracy: true, timeout: 20000 }));
+    if (okLoc === 'denied') return sheet(`<h3>Localisation refusée</h3><p class="mut">Pour proposer vos services, autorisez la localisation :</p>
+      <p class="tiny">1. Ouvrez <b>Réglages</b> sur l'iPhone<br>2. <b>Confidentialité et sécurité</b> → <b>Service de localisation</b> (activé)<br>3. Choisissez votre navigateur (<b>Chrome</b> ou <b>Sites Safari</b>) → <b>Lorsque l'app est active</b> et <b>Position exacte</b> activée<br>4. Revenez ici et touchez de nouveau « J'accepte le partage de position ».</p>`);
+    if (okLoc !== true) return toast('Position introuvable. Activez la localisation du téléphone et réessayez.', 7000);
     const { error } = await sb.from('profiles_private').update({ location_consent_at: new Date().toISOString() }).eq('id', S.session.user.id);
     if (error) return toast('Enregistrement impossible, veuillez réessayer.');
     S.priv.location_consent_at = new Date().toISOString(); toast('✓ Partage de position accepté'); render();
@@ -771,11 +798,12 @@ const A = {
   async logout() { await sb.auth.signOut(); location.hash = '#missions'; await reload(); },
 
   qc(x, e, k, btn) {
-    const q = S.me.quiz = S.me.quiz || {}; const a = q[x] = q[x] || { c: [], t: '' }; const c = QUIZ[x][1][k];
+    const q = S.me.quiz = S.me.quiz || {}; const a = q[x] = q[x] || { c: [], t: '' }; const c = (String(x).startsWith('r') ? QUIZ_R[+x.slice(1)] : QUIZ[+x])[1][k];
     a.c = (a.c || []).includes(c) ? a.c.filter(y => y !== c) : [...(a.c || []), c];
     btn.classList.toggle('on'); updPct(); saveQuizSoon();
   },
-  async saveQuiz() { await saveQuiz(); toast('Questionnaire enregistré.'); location.hash = '#profil'; },
+  async saveQuiz() { await saveQuiz(); toast(pct(S.me) >= 100 ? 'Profil complet à 100 % ✓' : 'Questionnaire enregistré.'); location.hash = '#profil'; },
+  async qrole(x) { const q = S.me.quiz = S.me.quiz || {}; q.role = x; await saveQuiz(); render(); },
 
   async publish() {
     const t = val('pt'), d = val('pd'), p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
