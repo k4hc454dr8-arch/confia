@@ -141,8 +141,12 @@ V.mission = async id => {
   else if (isVerified() && S.priv?.payouts_enabled && !S.priv?.location_consent_at) action = consentBox();
   else if (!canWork()) action = `<div class="lock"><h3>Activez vos versements</h3><p class="mut">Pour être payé, ouvrez votre compte de versement sécurisé (IBAN vérifié par Stripe). C'est à faire une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
   else {
-    const { data: o } = await sb.from('offers').select('*').eq('mission_id', id).eq('worker', S.session.user.id).maybeSingle();
-    action = o ? `<div class="card"><b>${{pending:'Candidature envoyée',accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Votre prix : ${eur(o.price_cents)}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
+    const [{ data: o }, { data: busy }] = await Promise.all([
+      sb.from('offers').select('*').eq('mission_id', id).eq('worker', S.session.user.id).maybeSingle(),
+      sb.from('jobs').select('missions(title, slot_start, slot_end)').eq('worker', S.session.user.id).in('status', ['awaiting_payment', 'paid'])]);
+    const gap = 20 * 60000, clash = (busy || []).map(b => b.missions).find(b => Date.parse(b.slot_start) < Date.parse(m.slot_end) + gap && Date.parse(b.slot_end) > Date.parse(m.slot_start) - gap);
+    action = !o && clash ? `<div class="lock"><h3>Créneau déjà pris</h3><p class="mut">Vous avez déjà la mission « ${esc(clash.title)} » (${slot(clash)}). Une seule mission à la fois, avec au moins 20 minutes libres entre deux missions.</p></div>`
+      : o ? `<div class="card"><b>${{pending:'Candidature envoyée',accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Votre prix : ${eur(o.price_cents)}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
       : `<button class="btn" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Accepter à ${eur(m.price_cents)}</button>
          <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre prix</button>`;
   }
@@ -804,7 +808,7 @@ const A = {
 
   async apply(x, e, k) {
     const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: +k });
-    if (error) return toast('Candidature impossible.');
+    if (error) return toast(/créneau/.test(error.message) ? error.message : 'Candidature impossible.', 6000);
     toast('Candidature envoyée au demandeur.'); render();
   },
   counter(x, e, k) {
@@ -817,7 +821,7 @@ const A = {
     const p = Math.round(parseFloat(val('cp').replace(',', '.')) * 100);
     if (!(p >= 500)) return err('ecp', 'Prix minimum : 5 €.');
     const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: p, message: val('cm') || null });
-    if (error) return err('ecp', 'Proposition impossible.');
+    if (error) return err('ecp', /créneau/.test(error.message) ? error.message : 'Proposition impossible.');
     sheet(''); toast(`Proposition de ${eur(p)} envoyée.`); render();
   },
   async withdraw(x) { await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); render(); },
