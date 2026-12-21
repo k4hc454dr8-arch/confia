@@ -6,7 +6,7 @@ Application web installable sur iPhone et Android (bouton « Partager » → « 
 
 | Étape | Qui | Ce qui se passe |
 |---|---|---|
-| Inscription | Tous | SMS de confirmation → nom → pièce d'identité photographiée en direct + selfie comparé (Stripe Identity) → justificatif de domicile. Sans ça : visite seulement. |
+| Inscription | Tous | Email confirmé (SMS au lancement) + mobile obligatoire → nom → pièce d'identité photographiée en direct + selfie comparé (Stripe Identity) → justificatif de domicile. Sans ça : visite seulement. |
 | Questionnaire | Facultatif | 8 questions avec idées à toucher. +5 % de vérification par réponse. |
 | Versements | Intervenant | Compte de versement Stripe (IBAN vérifié) obligatoire pour postuler. |
 | Candidature | Intervenant | Accepte le prix ou propose un autre prix avec un message. |
@@ -31,8 +31,9 @@ Déjà fait : la base de données, les règles de sécurité, les 7 fonctions se
 
 Reste à faire :
 1. **GitHub** : *Settings → Pages → Source* : **GitHub Actions**. Le site sera sur `https://k4hc454dr8-arch.github.io/confia`.
-2. **SMS** : Supabase → *Authentication → Sign In / Providers → Phone* → activer, fournisseur **Twilio**.
-   Supabase → *Authentication → URL Configuration* → Site URL = adresse du site.
+2. **Connexion** : pendant les tests, par email (lien ou code). Supabase → *Authentication → URL Configuration* →
+   Site URL = `https://k4hc454dr8-arch.github.io/confia`. Au lancement : brancher un fournisseur SMS payant
+   (*Authentication → Sign In / Providers → Phone*) pour confirmer le mobile.
 3. **Stripe** (compte séparé « Confia ») : activer Connect (comptes Express) et Identity, puis 1 webhook vers
    `https://bsdmkjthbebklbwfgbph.supabase.co/functions/v1/stripe-webhook` avec
    `checkout.session.completed`, `identity.verification_session.verified`, `identity.verification_session.requires_input`.

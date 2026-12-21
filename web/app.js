@@ -52,7 +52,7 @@ const pct = (p, phone = true) => (phone ? 15 : 0) + (p?.id_verified ? 25 : 0) + 
 
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
-const isVerified = () => !!(S.session && S.me?.id_verified && ['pending','ok'].includes(S.priv?.address_status));
+const isVerified = () => !!(S.session && S.priv?.phone && S.me?.id_verified && ['pending','ok'].includes(S.priv?.address_status));
 const canWork = () => isVerified() && S.priv?.payouts_enabled;
 
 async function loadMe() {
@@ -71,7 +71,7 @@ async function loadMe() {
 const V = {};
 
 const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Termine ta vérification' : 'Inscription obligatoire'}</h3>
-  <p class="mut">Tu peux tout regarder en visiteur. Pour ${what}, ton identité doit être vérifiée : SMS, pièce d'identité avec selfie, justificatif de domicile.</p>
+  <p class="mut">Tu peux tout regarder en visiteur. Pour ${what}, ton identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
   <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a></div>`;
 
 const split = (c, label = 'Tu reçois') => `<div class="split"><div><span>Prix de la mission</span><b>${eur(c)}</b></div>
@@ -126,17 +126,19 @@ V.mission = async id => {
 
 // Inscription : SMS → nom → identité (Stripe Identity) → justificatif de domicile
 V.inscription = async () => {
-  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
+  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
   const head = `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${Math.min(st, 4)} sur 4 · obligatoire</p>`;
-  if (st === 1) return `${head}<h2>Ton téléphone</h2><p class="mut">Un code arrive par SMS tout de suite. Sans numéro confirmé, pas d'inscription.</p>
-    <label for="tel">Mobile</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.tel || '')}">
+  if (st === 1) return `${head}<h2>Ton adresse email</h2><p class="mut">On t'envoie un email de confirmation tout de suite. Sans email confirmé, pas d'inscription.</p>
+    <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" placeholder="prenom@exemple.fr" value="${esc(S.email || '')}">
     <div id="e1" class="err"></div>
-    <button class="btn" data-a="sendOtp">${S.otpSent ? 'Renvoyer le code' : 'Recevoir le code SMS'}</button>
-    ${S.otpSent ? `<label for="otp">Code reçu par SMS</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 chiffres">
-    <div id="e2" class="err"></div><button class="btn mint" data-a="checkOtp">Valider le code</button>` : ''}`;
-  if (st === 2) return `${head}<h2>Ton nom</h2><p class="mut">Le même que sur ta pièce d'identité. Les autres verront seulement ton prénom et l'initiale du nom.</p>
+    <button class="btn" data-a="sendMail">${S.mailSent ? "Renvoyer l'email" : "Recevoir l'email de confirmation"}</button>
+    ${S.mailSent ? `<div class="card"><b>Email envoyé à ${esc(S.email)}</b><p class="tiny">Ouvre-le sur ce téléphone et touche le lien : tu reviendras ici, connecté. Pense à regarder dans les spams.</p></div>
+    <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
+    <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>` : ''}`;
+  if (st === 2) return `${head}<h2>Ton nom et ton mobile</h2><p class="mut">Le nom doit être le même que sur ta pièce d'identité. Les autres verront seulement ton prénom et l'initiale du nom.</p>
     <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(S.me?.first_name)}">
     <label for="ln">Nom</label><input id="ln" autocomplete="family-name" value="${esc(S.priv?.last_name)}">
+    <label for="tel">Mobile (obligatoire)</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.priv?.phone || '')}">
     <div id="e3" class="err"></div><button class="btn" data-a="saveName">Continuer</button>`;
   if (st === 3) {
     const s = S.priv?.identity_status;
@@ -170,10 +172,11 @@ V.versements = async () => {
 V.profil = async () => {
   if (!S.session) return need('voir ton profil');
   const p = pct(S.me), ad = S.priv?.address_status;
-  return `<div class="card who" style="margin-top:16px"><span class="av">${ini(S.me)}</span><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.priv?.phone)}</span></div></div>
+  return `<div class="card who" style="margin-top:16px"><span class="av">${ini(S.me)}</span><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
   <div class="info">${[
-    ['Téléphone (SMS)', '✓'],
+    ['Email confirmé', '✓'],
+    ['Mobile', S.priv?.phone ? '✓ (confirmation SMS au lancement)' : 'à ajouter'],
     ["Pièce d'identité + selfie", S.me?.id_verified ? '✓' : 'à faire'],
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
     ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
@@ -328,7 +331,7 @@ function sheet(html) {
 
 // ───────── Navigation ─────────
 function route() {
-  const h = location.hash.slice(1) || 'missions';
+  const h = /access_token|error_description/.test(location.hash) ? 'inscription' : (location.hash.slice(1) || 'missions');
   const [name, id] = h.split('-');
   if (h === 'identite') return { name: 'inscription' };
   return { name: V[name] ? name : 'missions', id };
@@ -361,25 +364,28 @@ const A = {
   filter: x => { S.filter = x; render(); },
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
 
-  async sendOtp() {
-    S.tel = val('tel'); const phone = frPhone(S.tel);
-    if (!phone) return err('e1', 'Numéro de mobile français invalide (06 ou 07).');
-    const { error } = await sb.auth.signInWithOtp({ phone });
-    if (error) return err('e1', error.message.includes('rate') ? 'Trop de demandes, attends une minute.' : "L'envoi du SMS a échoué.");
-    S.otpSent = true; S.phone = phone; await render(); toast('SMS envoyé. Le code est valable quelques minutes.');
+  async sendMail() {
+    S.email = val('em').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(S.email)) return err('e1', 'Adresse email invalide.');
+    const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { emailRedirectTo: location.origin + location.pathname } });
+    if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attends quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
+    S.mailSent = true; await render(); toast('Email envoyé. Regarde ta boîte mail (et les spams).', 6000);
   },
-  async checkOtp() {
+  async checkMailCode() {
     const token = val('otp').replace(/\s/g, '');
-    const { error } = await sb.auth.verifyOtp({ phone: S.phone, token, type: 'sms' });
-    if (error) return err('e2', 'Code incorrect ou expiré. Utilise le dernier SMS reçu.');
-    S.otpSent = false; await reload(); toast('✓ Numéro confirmé');
+    if (!/^\d{6}$/.test(token)) return err('e2', 'Le code fait 6 chiffres.');
+    const { error } = await sb.auth.verifyOtp({ email: S.email, token, type: 'email' });
+    if (error) return err('e2', 'Code incorrect ou expiré. Utilise le dernier email reçu.');
+    S.mailSent = false; await reload(); toast('✓ Email confirmé');
   },
   async saveName() {
-    const f = val('fn'), l = val('ln');
+    const f = val('fn'), l = val('ln'), phone = frPhone(val('tel'));
     if (f.length < 2 || l.length < 2) return err('e3', 'Prénom et nom obligatoires.');
+    if (!phone) return err('e3', 'Numéro de mobile français obligatoire (06 ou 07).');
     const uid = S.session.user.id;
     await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
-    await sb.from('profiles_private').update({ last_name: l }).eq('id', uid);
+    const { error } = await sb.from('profiles_private').update({ last_name: l, phone }).eq('id', uid);
+    if (error) return err('e3', 'Enregistrement impossible, réessaie.');
     await reload();
   },
   async identity() { const { url } = await fn('identity-start'); location.href = url; },
@@ -527,7 +533,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); });
 addEventListener('hashchange', () => { sheet(''); render(true); });
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') loadMe().then(() => navBar(route().name)); });
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
 
 (async () => {
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
