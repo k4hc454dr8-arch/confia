@@ -64,7 +64,7 @@ const pct = (p, phone = true) => (phone ? 15 : 0) + (p?.id_verified ? 25 : 0) + 
 
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
-const isVerified = () => !!(S.session && S.priv?.phone && S.me?.id_verified && ['pending','ok'].includes(S.priv?.address_status));
+const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && !S.me?.excluded && S.me?.id_verified && ['pending','ok'].includes(S.priv?.address_status));
 const canWork = () => isVerified() && S.priv?.payouts_enabled;
 
 async function loadMe() {
@@ -152,7 +152,7 @@ V.mission = async id => {
 
 // Inscription : SMS → nom → identité (Stripe Identity) → justificatif de domicile
 V.inscription = async () => {
-  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone && S.me?.avatar_url) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
+  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && S.me?.avatar_url) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
   const head = `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${Math.min(st, 4)} sur 4 · obligatoire</p>`;
   if (st === 1) return `${head}<h2>Votre adresse email</h2><p class="mut">Nous vous envoyons un email de confirmation tout de suite. Sans email confirmé, pas d'inscription.</p>
     <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" placeholder="prenom@exemple.fr" value="${esc(S.email || '')}">
@@ -161,15 +161,22 @@ V.inscription = async () => {
     ${S.mailSent ? `<div class="card"><b>Email envoyé à ${esc(S.email)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous reviendrez ici, connecté. Pensez à regarder dans les spams.</p></div>
     <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
     <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>` : ''}`;
-  if (st === 2) return `${head}<h2>Votre profil</h2>
-    <div class="photo-pick">${S.me?.avatar_url || S.newAvatar ? `<img class="av-xl" src="${esc(S.newAvatar || S.me.avatar_url)}" alt="Votre photo">` : '<span class="av-xl">📷</span>'}
-    <div><b>Photo de profil (obligatoire)</b><p class="tiny">Une vraie photo de votre visage, bien éclairée. Elle s'affiche à côté de vos missions et candidatures.</p>
-    <label class="btn alt" for="avf" style="margin:0">${S.me?.avatar_url || S.newAvatar ? 'Changer la photo' : 'Prendre ma photo'}</label><input id="avf" type="file" accept="image/*" capture="user" hidden data-avatar="1"></div></div>
-    <h3 style="margin-top:18px">Votre nom et votre mobile</h3><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre prénom et l'initiale de votre nom.</p>
-    <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(S.me?.first_name)}">
+  if (st === 2) {
+    const age = d => { if (!d) return ''; const b = new Date(d), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a; };
+    return `${head}<h2>Votre profil</h2><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre photo, votre prénom et l'initiale de votre nom.</p>
     <label for="ln">Nom</label><input id="ln" autocomplete="family-name" value="${esc(S.priv?.last_name)}">
-    <label for="tel">Mobile (obligatoire)</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.priv?.phone || '')}">
+    <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(S.me?.first_name)}">
+    <label for="em2">Adresse email</label><input id="em2" type="email" value="${esc(S.session.user.email)}" disabled>
+    <label for="tel">Numéro de mobile</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.priv?.phone || '')}">
+    <label for="bd">Date de naissance</label><input id="bd" type="date" autocomplete="bday" value="${esc(S.priv?.birthdate || '')}" max="${new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10)}">
+    <p class="tiny" id="agetxt">${S.priv?.birthdate ? age(S.priv.birthdate) + ' ans' : 'Vous devez avoir 18 ans ou plus.'}</p>
+    <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.priv?.postal_address || '')}</textarea>
+    <label>Photo de profil</label>
+    <div class="photo-pick">${S.me?.avatar_url ? `<img class="av-xl" src="${esc(S.me.avatar_url)}" alt="Votre photo">` : '<span class="av-xl">👤</span>'}
+    <div><p class="tiny" style="margin:0">Choisissez une photo dans vos fichiers ou prenez-en une. Elle s'affiche à côté de vos missions et candidatures.</p>
+    <label class="btn alt" for="avf" style="margin:8px 0 0">${S.me?.avatar_url ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="avf" type="file" accept="image/*" hidden data-avatar="1"></div></div>
     <div id="e3" class="err"></div><button class="btn" data-a="saveName">Continuer</button>`;
+  }
   if (st === 3) {
     const s = S.priv?.identity_status;
     return `${head}<h2>Pièce d'identité + selfie</h2>
@@ -203,7 +210,7 @@ V.versements = async () => {
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
   const p = pct(S.me), ad = S.priv?.address_status;
-  return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" capture="user" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
+  return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
   <div class="info">${[
     ['Email confirmé', '✓'],
@@ -243,7 +250,7 @@ V.publier = async () => {
   <label for="pd">Description précise</label><textarea id="pd" maxlength="2000" placeholder="Ce qu'il faut faire, le matériel fourni, l'accès…"></textarea>
   <label for="pp">Votre prix (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60">
   <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e">
-  <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address">
+  <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address" value="${esc(S.priv?.postal_address || '')}">
   <label for="pda">Date</label><input id="pda" type="date" value="${d}">
   <div class="row2"><div><label for="ps">Début</label><input id="ps" type="time" value="10:00"></div><div><label for="pe">Fin</label><input id="pe" type="time" value="12:00"></div></div>
   <label for="ph">Photos (facultatif, 4 max)</label><input id="ph" type="file" accept="image/*" multiple>
@@ -495,14 +502,19 @@ const A = {
     S.mailSent = false; await reload(); toast('✓ Email confirmé');
   },
   async saveName() {
-    const f = val('fn'), l = val('ln'), phone = frPhone(val('tel'));
-    if (f.length < 2 || l.length < 2) return err('e3', 'Prénom et nom obligatoires.');
+    const f = val('fn'), l = val('ln'), phone = frPhone(val('tel')), bd = val('bd'), addr = val('pa0');
+    if (l.length < 2 || f.length < 2) return err('e3', 'Nom et prénom obligatoires.');
     if (!phone) return err('e3', 'Numéro de mobile français obligatoire (06 ou 07).');
-    if (!S.me?.avatar_url) return err('e3', 'Ajoutez votre photo de profil.');
+    if (!bd) return err('e3', 'Date de naissance obligatoire.');
+    const b = new Date(bd), lim = new Date(); lim.setFullYear(lim.getFullYear() - 18);
+    if (b > lim) return err('e3', 'Vous devez avoir 18 ans ou plus pour vous inscrire.');
+    if (addr.length < 8) return err('e3', 'Adresse postale complète obligatoire.');
     const uid = S.session.user.id;
+    // on enregistre d'abord les informations (la photo peut être ajoutée ensuite)
     await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
-    const { error } = await sb.from('profiles_private').update({ last_name: l, phone }).eq('id', uid);
+    const { error } = await sb.from('profiles_private').update({ last_name: l, phone, birthdate: bd, postal_address: addr }).eq('id', uid);
     if (error) return err('e3', /duplicate|unique/i.test(error.message) ? 'Ce numéro est déjà utilisé par un autre compte. Un seul compte par personne.' : 'Enregistrement impossible, veuillez réessayer.');
+    if (!S.me?.avatar_url) { await loadMe(); return err('e3', 'Ajoutez votre photo de profil pour continuer.'); }
     await reload();
   },
   async identity() { const { url } = await fn('identity-start'); location.href = url; },
@@ -643,6 +655,8 @@ const A = {
     sheet(`<div class="who">${u.avatar_url ? `<img class="av-xl" src="${esc(u.avatar_url)}" alt="">` : ''}<h3>${esc(u.first_name)} ${esc(u.last_name)}</h3></div>
       ${u.avatar_url ? `<button class="btn alt" data-a="rmAvatar" data-x="${esc(u.id)}">Retirer cette photo (inappropriée)</button>` : ''}<div class="info">
       ${row('Email', `<a href="mailto:${esc(u.email)}">${esc(u.email)}</a>`)}
+      ${row('Date de naissance', u.birthdate ? new Date(u.birthdate).toLocaleDateString('fr-FR') : '—')}
+      ${row('Adresse postale', esc(u.postal_address || '—'))}
       ${row('Mobile', u.phone ? `<a href="tel:${esc(u.phone)}">${esc(u.phone)}</a>` : '—')}
       ${row('Inscrit le', dt(u.created_at))}
       ${row('Dernière connexion', u.last_sign_in_at ? dt(u.last_sign_in_at) : '—')}
@@ -684,7 +698,10 @@ async function sendAvatar(input) {
     const url = sb.storage.from('avatars').getPublicUrl(path).data.publicUrl;
     const { error } = await sb.from('profiles').update({ avatar_url: url }).eq('id', S.session.user.id);
     if (error) throw new Error("Enregistrement de la photo impossible.");
-    S.me.avatar_url = url; toast('✓ Photo enregistrée'); render();
+    S.me.avatar_url = url;
+    if (S.priv && document.getElementById('ln')) Object.assign(S.priv, { last_name: val('ln'), phone: frPhone(val('tel')) || S.priv.phone, birthdate: val('bd') || S.priv.birthdate, postal_address: val('pa0') || S.priv.postal_address });
+    if (S.me && document.getElementById('fn')) S.me.first_name = val('fn') || S.me.first_name;
+    toast('✓ Photo enregistrée'); render();
   } catch (e) { toast(e.message || 'Photo illisible, essayez une autre.'); }
 }
 
