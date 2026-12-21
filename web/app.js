@@ -622,7 +622,7 @@ const A = {
     await reload();
   },
   async identity() { const { url } = await fn('identity-start'); location.href = url; },
-  refresh: () => reload(),
+  async refresh() { try { await fn('identity-start', { check: true }); } catch {} await reload(); },
   async sendAddress(x, e, k, btn) {
     const f = $('#dom').files[0]; if (!f) return err('e4', 'Ajoutez votre justificatif.');
     if (f.size > 10e6) return err('e4', 'Fichier trop lourd (10 Mo max).');
@@ -853,6 +853,6 @@ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN
   if (!location.hash || location.hash === '#missions') { const lj = await liveJob(); if (lj) location.hash = lj.href; }
   await render();
   // retour de la vérification d'identité : on actualise quelques fois le temps que Stripe confirme
-  if (location.hash === '#identite-retour') { location.hash = '#inscription'; for (let i = 0; i < 6 && !S.me?.id_verified; i++) { await new Promise(r => setTimeout(r, 5000)); await reload(); } }
+  if (location.hash === '#identite-retour') { location.hash = '#inscription'; for (let i = 0; i < 8 && !S.me?.id_verified; i++) { try { await fn('identity-start', { check: true }); } catch {} await reload(); if (S.me?.id_verified) break; await new Promise(r => setTimeout(r, 4000)); } }
 })();
 }

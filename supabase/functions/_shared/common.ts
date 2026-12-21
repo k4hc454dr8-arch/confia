@@ -161,3 +161,42 @@ export async function refund(job: any, amount?: number) {
     { idempotencyKey: `cancel_refund_${job.id}` });
   return r.id;
 }
+
+// Applique le résultat d'une vérification d'identité Stripe (appelé par le webhook ET par l'appli au retour)
+export async function applyIdentity(sessionId: string) {
+  const full: any = await stripe.identity.verificationSessions.retrieve(sessionId, {
+    expand: ["verified_outputs", "verified_outputs.dob"],
+  });
+  const uid = full.metadata?.user_id;
+  if (!uid) return "unknown";
+  if (full.status === "requires_input") {
+    await admin.from("profiles_private").update({ identity_status: "failed" }).eq("id", uid);
+    return "failed";
+  }
+  if (full.status !== "verified") return full.status;
+  const o = full.verified_outputs ?? {};
+  const norm = (x: string) => (x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+  const dob = o.dob ? `${o.dob.year}-${o.dob.month}-${o.dob.day}` : "";
+  let hash: string | null = null;
+  // En mode test, Stripe renvoie la même fausse identité à tous : contrôle des doublons seulement en production
+  if (full.livemode && o.last_name && o.first_name && dob) {
+    const bytes = new TextEncoder().encode(`${norm(o.last_name)}|${norm(o.first_name)}|${dob}`);
+    hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const { data: other } = await admin.from("profiles_private").select("id").eq("identity_hash", hash).neq("id", uid).maybeSingle();
+    if (other) {
+      await admin.from("profiles_private").update({ identity_status: "duplicate" }).eq("id", uid);
+      return "duplicate";
+    }
+  }
+  // En production, le nom affiché devient celui de la pièce ; en test (fausse identité), on garde celui saisi
+  await admin.from("profiles_private").update({
+    identity_status: "verified", identity_hash: hash,
+    ...(full.livemode && o.last_name ? { last_name: o.last_name } : {}),
+  }).eq("id", uid);
+  await admin.from("profiles").update({
+    id_verified: true,
+    ...(full.livemode && o.first_name ? { first_name: o.first_name } : {}),
+    ...(full.livemode && o.last_name ? { last_initial: o.last_name.trim()[0].toUpperCase() } : {}),
+  }).eq("id", uid);
+  return "verified";
+}
