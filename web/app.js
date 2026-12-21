@@ -157,6 +157,9 @@ V.inscription = async () => {
 
 V.versements = async () => {
   if (!isVerified()) return need('être payé');
+  if (S.priv?.stripe_account_id && !S.priv?.payouts_enabled) {
+    try { const r = await fn('connect-onboard', { check: true }); if (r.payouts_enabled) S.priv.payouts_enabled = true; } catch {}
+  }
   return `<h2>Mes versements</h2>
   <p class="mut">Ton argent est versé sur ton compte bancaire par Stripe, notre prestataire de paiement. Stripe vérifie ton IBAN une seule fois.</p>
   <div class="card"><b>${S.priv?.payouts_enabled ? '✓ Versements actifs' : S.priv?.stripe_account_id ? 'Configuration à terminer' : 'Pas encore activé'}</b></div>

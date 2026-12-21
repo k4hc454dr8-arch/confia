@@ -33,12 +33,12 @@ Reste à faire :
 1. **GitHub** : *Settings → Pages → Source* : **GitHub Actions**. Le site sera sur `https://k4hc454dr8-arch.github.io/confia`.
 2. **SMS** : Supabase → *Authentication → Sign In / Providers → Phone* → activer, fournisseur **Twilio**.
    Supabase → *Authentication → URL Configuration* → Site URL = adresse du site.
-3. **Stripe** : activer Connect (comptes Express) et Identity, puis 2 webhooks vers
-   `https://bsdmkjthbebklbwfgbph.supabase.co/functions/v1/stripe-webhook` :
-   - ton compte : `checkout.session.completed`, `identity.verification_session.verified`, `identity.verification_session.requires_input`
-   - comptes connectés : `account.updated`
+3. **Stripe** (compte séparé « Confia ») : activer Connect (comptes Express) et Identity, puis 1 webhook vers
+   `https://bsdmkjthbebklbwfgbph.supabase.co/functions/v1/stripe-webhook` avec
+   `checkout.session.completed`, `identity.verification_session.verified`, `identity.verification_session.requires_input`.
+   L'état des comptes de versement est vérifié par l'appli elle-même (pas de 2e webhook).
 4. **Clés secrètes des fonctions** (Supabase → *Edge Functions → Secrets*) :
-   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET_CONNECT`.
+   `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
 
 ### Devenir admin
 Dans Supabase → *SQL Editor*, après t'être inscrit sur le site avec ton numéro :

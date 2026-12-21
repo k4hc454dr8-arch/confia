@@ -6,6 +6,17 @@ Deno.serve(handler(async (req) => {
   const user = await currentUser(req);
   const { data: priv } = await admin.from("profiles_private").select("stripe_account_id").eq("id", user.id).single();
   let accountId = priv?.stripe_account_id as string | undefined;
+  const body = await req.json().catch(() => ({}));
+
+  // Vérification de l'état du compte de versement (au retour de Stripe) : pas besoin de webhook
+  if (body.check) {
+    if (!accountId) return json({ payouts_enabled: false });
+    const a = await stripe.accounts.retrieve(accountId);
+    const ok = !!(a.payouts_enabled && a.capabilities?.transfers === "active");
+    await admin.from("profiles_private").update({ payouts_enabled: ok }).eq("id", user.id);
+    return json({ payouts_enabled: ok });
+  }
+
   if (!accountId) {
     const acct = await stripe.accounts.create({
       type: "express",
