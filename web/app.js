@@ -65,7 +65,7 @@ const pct = (p, phone = true) => (phone ? 15 : 0) + (p?.id_verified ? 25 : 0) + 
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
 const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && !S.me?.excluded && S.me?.id_verified && ['pending','ok'].includes(S.priv?.address_status));
-const canWork = () => isVerified() && S.priv?.payouts_enabled;
+const canWork = () => isVerified() && S.priv?.payouts_enabled && S.priv?.location_consent_at;
 
 async function loadMe() {
   S.session = (await sb.auth.getSession()).data.session;
@@ -81,6 +81,11 @@ async function loadMe() {
 
 // ───────── Écrans ─────────
 const V = {};
+
+// Accord de partage de position (obligatoire pour proposer ses services)
+const consentBox = () => `<div class="lock"><h3>📍 Partage de position en direct</h3>
+  <p class="mut">Pour rassurer les demandeurs, votre position est partagée avec eux <b>de 10 minutes avant le début jusqu'à la fin de chaque mission</b>, et uniquement à ce moment-là. Sans cet accord, vous ne pouvez pas proposer vos services.</p>
+  <button class="btn" data-a="consentLoc">J'accepte le partage de position</button></div>`;
 
 // Missions du demandeur qui attendent sa réponse : créneau fini mais rien reçu, ou preuves à valider
 async function pendingAnswers() {
@@ -128,6 +133,7 @@ V.mission = async id => {
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
   else if (S.me?.excluded) action = `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
   else if (S.me?.banned_until && Date.parse(S.me.banned_until) > Date.now()) action = `<div class="lock"><h3>🟨 Carton jaune</h3><p class="mut">Suite à une annulation de dernière minute ou une absence, vous pourrez proposer vos services à nouveau le ${dt(S.me.banned_until)}.</p></div>`;
+  else if (isVerified() && S.priv?.payouts_enabled && !S.priv?.location_consent_at) action = consentBox();
   else if (!canWork()) action = `<div class="lock"><h3>Activez vos versements</h3><p class="mut">Pour être payé, ouvrez votre compte de versement sécurisé (IBAN vérifié par Stripe). C'est à faire une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
   else {
     const { data: o } = await sb.from('offers').select('*').eq('mission_id', id).eq('worker', S.session.user.id).maybeSingle();
@@ -204,6 +210,7 @@ V.versements = async () => {
   <p class="mut">Votre argent est versé sur votre compte bancaire par Stripe, notre prestataire de paiement. Stripe vérifie votre IBAN une seule fois.</p>
   <div class="card"><b>${S.priv?.payouts_enabled ? '✓ Versements actifs' : S.priv?.stripe_account_id ? 'Configuration à terminer' : 'Pas encore activé'}</b></div>
   <button class="btn" data-a="connect">${S.priv?.payouts_enabled ? 'Modifier mes informations' : 'Activer mes versements'}</button>
+  ${S.priv?.location_consent_at ? `<div class="card"><b>📍 Partage de position : accepté</b><p class="tiny">Actif seulement de 10 min avant le début jusqu'à la fin de chaque mission.</p><button class="btn alt" data-a="revokeLoc">Retirer mon accord</button></div>` : consentBox()}
   <p class="tiny" style="margin-top:14px">Si vous faites des missions régulièrement, vous devez avoir un statut (micro-entrepreneur par exemple) et déclarer ces revenus.</p>`;
 };
 
@@ -218,6 +225,7 @@ V.profil = async () => {
     ["Pièce d'identité + selfie", S.me?.id_verified ? '✓' : 'à faire'],
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
     ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
+    ['Partage de position', S.priv?.location_consent_at ? '✓ accepté' : 'non accepté'],
     ['Questionnaire', `${nAns(S.me?.quiz)} / ${QUIZ.length}`],
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
@@ -336,14 +344,14 @@ V.travail = async id => {
   // 1) Pas encore commencée
   if (!j.started_at) {
     const can = now >= start - 3600000 && now <= end;
-    return top + `<div class="step"><span class="badge o">Étape 1 sur 2</span><h3>Commencer la mission</h3>
+    return top + `${now >= start - 600000 ? '<div class="live"><span class="dot"></span> 📍 Votre position est partagée avec le demandeur</div>' : `<p class="tiny">📍 Votre position sera partagée avec le demandeur à partir de ${hm(start - 600000)}.</p>`}<div class="step"><span class="badge o">Étape 1 sur 2</span><h3>Commencer la mission</h3>
       <p class="tiny">${can ? 'Touchez le bouton en arrivant sur place : votre heure et votre position sont enregistrées.' : now < start - 3600000 ? `Le bouton s'activera le ${dt(start - 3600000)} (1 h avant le début).` : 'Le créneau est terminé.'}</p>
       <button class="btn big-go" data-a="startJob" data-x="${j.id}" ${can ? '' : 'disabled'}>▶ Commencer la mission</button></div>
       ${cancelBtn}<p class="tiny">${lateCancel ? 'Attention : annuler moins de 24 h avant le début donne un carton jaune (pas de candidature pendant 48 h).' : "Annulation gratuite jusqu'à 24 h avant le début."}</p>`;
   }
 
   // 2) Commencée : terminer avec les photos ou le code
-  const head = `<div class="live"><span class="dot"></span> Mission commencée à ${hm(j.started_at)}</div>`;
+  const head = `<div class="live"><span class="dot"></span> Mission commencée à ${hm(j.started_at)} · 📍 position partagée avec le demandeur jusqu'à la fin</div>`;
   if (j.validation === 'photo') {
     const url = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
     const [bp, ap] = await Promise.all([url(j.before_path), url(j.after_path)]);
@@ -374,7 +382,7 @@ V.encours = async id => {
     sb.from('mission_private').select('address, lat, lng').eq('mission_id', j.mission_id).maybeSingle(),
     sb.from('job_secrets').select('code').eq('job_id', j.id).maybeSingle(),
   ]);
-  S.mapFor = { dest: ad?.lat ? [ad.lat, ad.lng] : null, arrived: j.start_lat ? [j.start_lat, j.start_lng] : null, noWatch: true,
+  S.mapFor = { dest: ad?.lat ? [ad.lat, ad.lng] : null, arrived: j.start_lat ? [j.start_lat, j.start_lng] : null, noWatch: true, liveJob: j.status === 'paid' && !j.ended_at ? j.id : null, liveFrom: Date.parse(m.slot_start) - 600000, workerName: w?.first_name,
     caption: j.started_at ? `${w?.first_name || "L'intervenant"} a signalé son arrivée à ${hm(j.started_at)}.` : 'Lieu de la mission' };
   const step = (on, t, sub) => `<div class="tl ${on ? 'on' : ''}"><span></span><div><b>${t}</b>${sub ? `<span class="tiny">${sub}</span>` : ''}</div></div>`;
   let body = '';
@@ -405,6 +413,7 @@ V.encours = async id => {
 // Carte (Leaflet + OpenStreetMap) : position de l'intervenant et de l'adresse
 let mapObj, meMarker, watchId;
 function mountMap() {
+  clearInterval(followTimer);
   if (watchId != null) { navigator.geolocation?.clearWatch(watchId); watchId = null; }
   const el = document.getElementById('map');
   if (!el || !window.L) { mapObj = null; return; }
@@ -416,7 +425,11 @@ function mountMap() {
     L.circleMarker(S.mapFor.arrived, { radius: 9, color: '#0b0b0b', fillColor: '#2f9e64', fillOpacity: 1, weight: 3 }).addTo(mapObj).bindPopup("Point d'arrivée de l'intervenant");
     if (dest) mapObj.fitBounds([S.mapFor.arrived, dest], { padding: [30, 30], maxZoom: 16 });
   }
-  if (S.mapFor?.noWatch) { const d = document.getElementById('dist'); if (d) d.textContent = S.mapFor.caption || ''; return; }
+  if (S.mapFor?.noWatch) {
+    const d = document.getElementById('dist'); if (d) d.textContent = S.mapFor.caption || '';
+    if (S.mapFor.liveJob) followWorker(S.mapFor.liveJob, dest);
+    return;
+  }
   if (!navigator.geolocation) { document.getElementById('dist').textContent = 'Localisation indisponible sur cet appareil.'; return; }
   watchId = navigator.geolocation.watchPosition(p => {
     const me = [p.coords.latitude, p.coords.longitude];
@@ -427,6 +440,43 @@ function mountMap() {
     if (dest) { const km = mapObj.distance(me, dest) / 1000; d.textContent = km < 0.15 ? 'Vous êtes sur place ✓' : `Vous êtes à ${km < 10 ? km.toFixed(1) : Math.round(km)} km du lieu de la mission.`; mapObj.fitBounds([me, dest], { padding: [30, 30], maxZoom: 16 }); }
     else { d.textContent = 'Votre position est affichée sur la carte.'; mapObj.setView(me, 15); }
   }, () => { const d = document.getElementById('dist'); if (d) d.textContent = 'Autorisez la localisation pour afficher votre position.'; }, { enableHighAccuracy: true, maximumAge: 15000 });
+}
+
+// Suivi en direct : l'intervenant envoie sa position toutes les 15 s, de 10 min avant le début jusqu'à la fin
+let trackWatch = null, trackJobId = null, lastPush = 0;
+function stopTracking() { if (trackWatch != null) navigator.geolocation?.clearWatch(trackWatch); trackWatch = null; trackJobId = null; }
+async function ensureTracking(lj) {
+  const active = lj && lj.role === 'worker' && lj.status === 'paid' && Date.now() >= Date.parse(lj.missions.slot_start) - 10 * 60000;
+  if (!active) return stopTracking();
+  if (trackJobId === lj.id || !navigator.geolocation) return;
+  stopTracking(); trackJobId = lj.id;
+  trackWatch = navigator.geolocation.watchPosition(async p => {
+    if (Date.now() - lastPush < 15000) return;
+    lastPush = Date.now();
+    const { data } = await sb.rpc('push_location', { p_job: trackJobId, p_lat: p.coords.latitude, p_lng: p.coords.longitude, p_acc: p.coords.accuracy });
+    if (data === false) stopTracking();
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+}
+
+// Le demandeur suit l'intervenant en direct
+let followTimer = null, liveMarker = null;
+function followWorker(jobId, dest) {
+  clearInterval(followTimer); liveMarker = null;
+  const tick = async () => {
+    const el = document.getElementById('dist');
+    if (!el || !mapObj) return clearInterval(followTimer);
+    if (Date.now() < S.mapFor.liveFrom) { el.textContent = `📍 Suivi en direct à partir de ${hm(S.mapFor.liveFrom)}.`; return; }
+    const { data: p } = await sb.from('job_locations').select('*').eq('job_id', jobId).maybeSingle();
+    if (!p) { el.textContent = `📍 En attente de la position de ${S.mapFor.workerName || "l'intervenant"}…`; return; }
+    const pt = [p.lat, p.lng];
+    if (!liveMarker) liveMarker = L.circleMarker(pt, { radius: 10, color: '#fff', fillColor: '#e5484d', fillOpacity: 1, weight: 3 }).addTo(mapObj).bindPopup(S.mapFor.workerName || 'Intervenant');
+    else liveMarker.setLatLng(pt);
+    const ago = Math.max(0, Math.round((Date.now() - Date.parse(p.updated_at)) / 1000));
+    const km = dest ? mapObj.distance(pt, dest) / 1000 : null;
+    el.innerHTML = `<span class="dot" style="display:inline-block;vertical-align:middle"></span> <b>En direct</b> · ${esc(S.mapFor.workerName || "L'intervenant")} ${km == null ? '' : km < 0.15 ? 'est sur place' : `est à ${km < 10 ? km.toFixed(1) : Math.round(km)} km`} · mis à jour il y a ${ago < 60 ? ago + ' s' : Math.round(ago / 60) + ' min'}`;
+    if (dest) mapObj.fitBounds([pt, dest], { padding: [30, 30], maxZoom: 16 }); else mapObj.setView(pt, 15);
+  };
+  tick(); followTimer = setInterval(tick, 15000);
 }
 
 // Mission en cours pour l'intervenant (fenêtre : 1 h avant le début → 2 h après la fin)
@@ -445,9 +495,12 @@ async function liveJob() {
 }
 async function liveBar(cur) {
   const el = document.getElementById('livebar'); if (!el) return;
-  const j = ['travail', 'encours'].includes(cur) ? null : await liveJob();
+  const lj = await liveJob();
+  ensureTracking(lj);
+  const j = ['travail', 'encours'].includes(cur) ? null : lj;
   const label = !j ? '' : j.status === 'in_review' ? 'Mission terminée : à valider' : j.started_at ? 'Mission en cours' : "C'est l'heure de votre mission";
-  el.innerHTML = j ? `<a class="livebar" href="${j.href}"><span class="dot"></span><span><b>${label}</b>${esc(j.missions.title)}</span><b>Ouvrir →</b></a>` : '';
+  const sharing = j && j.role === 'worker' && trackJobId === j.id ? ' · 📍 position partagée' : '';
+  el.innerHTML = j ? `<a class="livebar" href="${j.href}"><span class="dot"></span><span><b>${label}${sharing}</b>${esc(j.missions.title)}</span><b>Ouvrir →</b></a>` : '';
 }
 
 V.admin = async () => {
@@ -579,6 +632,15 @@ const A = {
     const { error } = await sb.rpc('submit_address', { p_path: path });
     if (error) return err('e4', error.message);
     await reload(); toast('Justificatif envoyé. Votre compte est actif pendant le contrôle.');
+  },
+  async consentLoc() {
+    const { error } = await sb.from('profiles_private').update({ location_consent_at: new Date().toISOString() }).eq('id', S.session.user.id);
+    if (error) return toast('Enregistrement impossible, veuillez réessayer.');
+    S.priv.location_consent_at = new Date().toISOString(); toast('✓ Partage de position accepté'); render();
+  },
+  async revokeLoc() {
+    await sb.from('profiles_private').update({ location_consent_at: null }).eq('id', S.session.user.id);
+    S.priv.location_consent_at = null; toast('Accord retiré : vous ne pouvez plus proposer vos services.'); render();
   },
   async connect() { const { url } = await fn('connect-onboard'); location.href = url; },
   async logout() { await sb.auth.signOut(); location.hash = '#missions'; await reload(); },
@@ -782,7 +844,7 @@ document.addEventListener('input', e => {
   const quiz = S.me.quiz = S.me.quiz || {}; (quiz[q] = quiz[q] || { c: [], t: '' }).t = e.target.value; updPct(); saveQuizSoon();
 });
 document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); });
-addEventListener('hashchange', () => { sheet(''); render(true); });
+addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); render(true); });
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
 
 (async () => {
