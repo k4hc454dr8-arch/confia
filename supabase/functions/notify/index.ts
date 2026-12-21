@@ -1,6 +1,6 @@
 // Emails automatiques (Resend). Appelée par la base de données à chaque événement important.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.github.io/confia";
+const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 

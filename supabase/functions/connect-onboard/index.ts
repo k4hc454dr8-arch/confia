@@ -2,11 +2,11 @@
 // Stripe y vérifie son identité et son IBAN : obligatoire pour recevoir de l'argent.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.github.io/confia";
+const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const cors = {
-  "Access-Control-Allow-Origin": new URL(SITE_URL).origin,
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };

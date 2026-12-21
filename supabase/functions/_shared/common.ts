@@ -2,7 +2,7 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import Stripe from "npm:stripe@16.12.0";
 
-export const SITE_URL = Deno.env.get("SITE_URL") ?? "https://k4hc454dr8-arch.github.io/confia";
+export const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 export const REVIEW_HOURS = Number(Deno.env.get("REVIEW_HOURS") ?? "6"); // délai de validation
 export const MAX_CODE_TRIES = 5;
 export const LATE_CANCEL_HOURS = 24;      // annulation « au dernier moment » = moins de 24 h avant le début
@@ -25,7 +25,7 @@ export const admin: SupabaseClient = createClient(
 );
 
 export const cors = {
-  "Access-Control-Allow-Origin": SITE_URL ? new URL(SITE_URL).origin : "*",
+  "Access-Control-Allow-Origin": "*", // accès par jeton (pas de cookie) : toute origine peut appeler, seul un jeton valide agit
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
@@ -164,9 +164,11 @@ export async function refund(job: any, amount?: number) {
 
 // Applique le résultat d'une vérification d'identité Stripe (appelé par le webhook ET par l'appli au retour)
 export async function applyIdentity(sessionId: string) {
-  const full: any = await stripe.identity.verificationSessions.retrieve(sessionId, {
-    expand: ["verified_outputs", "verified_outputs.dob"],
-  });
+  let full: any = await stripe.identity.verificationSessions.retrieve(sessionId);
+  // les données de la pièce (nom, date de naissance) demandent une clé restreinte : sans elle, on continue sans
+  if (full.status === "verified") {
+    try { full = await stripe.identity.verificationSessions.retrieve(sessionId, { expand: ["verified_outputs", "verified_outputs.dob"] }); } catch (e) { console.error("expand", e); }
+  }
   const uid = full.metadata?.user_id;
   if (!uid) return "unknown";
   if (full.status === "requires_input") {
