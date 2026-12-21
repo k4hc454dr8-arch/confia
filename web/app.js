@@ -59,12 +59,12 @@ const QUIZ = [
   ['Une phrase pour vous présenter', ['Bricoleur depuis toujours',"J'aime rendre service",'Sérieux et soigneux','Retraité actif','Étudiant motivé']],
 ];
 const nAns = q => QUIZ.filter((_, i) => { const a = (q || {})[i]; return a && ((a.c || []).length || (a.t || '').trim()); }).length;
-// Pourcentage de vérification : téléphone 15 + identité 25 + domicile 20 + questionnaire 5 par réponse
-const pct = (p, phone = true) => (phone ? 15 : 0) + (p?.id_verified ? 25 : 0) + (p?.address_ok || p?._addrPending ? 20 : 0) + nAns(p?.quiz) * 5;
+// Profil : inscription vérifiée (identité + email) = 50 % ; justificatif de domicile 20 % + questionnaire 30 % = les 50 % restants
+const pct = p => (p?.id_verified ? 50 : 0) + (p?.address_ok || p?._addrPending ? 20 : 0) + Math.round(nAns(p?.quiz) * 30 / QUIZ.length);
 
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
-const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && !S.me?.excluded && S.me?.id_verified && ['pending','ok'].includes(S.priv?.address_status));
+const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && !S.me?.excluded && S.me?.id_verified);
 const canWork = () => isVerified() && S.priv?.payouts_enabled && S.priv?.location_consent_at;
 
 async function loadMe() {
@@ -157,48 +157,91 @@ V.mission = async id => {
 };
 
 // Inscription : SMS → nom → identité (Stripe Identity) → justificatif de domicile
-V.inscription = async () => {
-  const st = !S.session ? 1 : !(S.me?.first_name && S.priv?.last_name && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && S.me?.avatar_url) ? 2 : !S.me?.id_verified ? 3 : S.priv?.address_status === 'none' || S.priv?.address_status === 'rejected' ? 4 : 5;
-  const head = `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${Math.min(st, 4)} sur 4 · obligatoire</p>`;
-  if (st === 1) return `${head}<h2>Votre adresse email</h2><p class="mut">Nous vous envoyons un email de confirmation tout de suite. Sans email confirmé, pas d'inscription.</p>
-    <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" placeholder="prenom@exemple.fr" value="${esc(S.email || '')}">
-    <div id="e1" class="err"></div>
-    <button class="btn" data-a="sendMail">${S.mailSent ? "Renvoyer l'email" : "Recevoir l'email de confirmation"}</button>
-    ${S.mailSent ? `<div class="card"><b>Email envoyé à ${esc(S.email)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous reviendrez ici, connecté. Pensez à regarder dans les spams.</p></div>
+// Inscription en cours (avant la création du compte), gardée sur ce téléphone
+const REG_KEY = 'confia_inscription';
+const regGet = () => { try { return JSON.parse(localStorage.getItem(REG_KEY) || 'null'); } catch { return null; } };
+const regSet = v => { try { v ? localStorage.setItem(REG_KEY, JSON.stringify(v)) : localStorage.removeItem(REG_KEY); } catch {} };
+const maxBirth = () => new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10);
+const steps3 = st => `<div class="steps">${[1,2,3].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${st} sur 3 · obligatoire</p>`;
+const mailCodeBox = em => `<div class="card"><b>Email envoyé à ${esc(em)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous arrivez sur Confia, connecté. Pensez à regarder dans les spams.</p></div>
     <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
-    <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>` : ''}`;
-  if (st === 2) {
-    const age = d => { if (!d) return ''; const b = new Date(d), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a; };
-    return `${head}<h2>Votre profil</h2><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre photo, votre prénom et l'initiale de votre nom.</p>
+    <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>`;
+
+V.inscription = async () => {
+  // ── Visiteur : formulaire -> identité -> email ──
+  if (!S.session) {
+    const R = regGet();
+    if (S.login) return `<h2>Se connecter</h2><p class="mut">Entrez l'email de votre compte Confia : nous vous envoyons un lien de connexion.</p>
+      <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" value="${esc(S.email || '')}">
+      <div id="e1" class="err"></div><button class="btn" data-a="loginMail">${S.mailSent ? "Renvoyer l'email" : 'Recevoir le lien de connexion'}</button>
+      ${S.mailSent ? mailCodeBox(S.email) : ''}
+      <button class="btn alt" data-a="toSignup">Créer un compte</button>`;
+    if (R?.state === 'mail') return `${steps3(3)}<h2>Dernière étape : votre email</h2><p class="mut">Votre identité est vérifiée ✓ Il reste à confirmer votre adresse email.</p>
+      ${mailCodeBox(R.email)}<div id="e1" class="err"></div><button class="btn alt" data-a="resendReg">Renvoyer l'email</button>`;
+    if (R?.state === 'identity') {
+      const s = S.regStatus;
+      return `${steps3(2)}<h2>Pièce d'identité + selfie</h2>
+      ${s === 'checking' ? `<div class="card"><b>Vérification en cours…</b><p class="tiny">En général moins de 2 minutes.</p></div>` : ''}
+      ${s === 'processing' ? `<div class="card"><b>Stripe vérifie encore vos documents.</b><p class="tiny">Patientez un peu puis touchez Actualiser.</p><button class="btn alt" data-a="regCheck">Actualiser</button></div>` : ''}
+      ${s === 'failed' ? `<div class="card"><b>La vérification n'a pas marché.</b><p class="tiny">Photo floue, reflet ou visage différent. Réessayez dans un endroit bien éclairé.</p></div>` : ''}
+      ${s === 'duplicate' ? `<div class="card"><b>Cette pièce d'identité est déjà utilisée par un autre compte.</b><p class="tiny">Un seul compte par personne. Si c'est une erreur, contactez Confia.</p></div>` : ''}
+      ${s === 'duplicate' ? '' : `<button class="btn" data-a="regRetry">${s === 'failed' ? 'Réessayer' : "Ouvrir la vérification d'identité"}</button>`}
+      <button class="btn alt" data-a="regRestart">Recommencer l'inscription</button>`;
+    }
+    const r = S.reg || {};
+    return `${steps3(1)}<h2>Créer votre compte</h2><p class="mut">Le nom doit être le même que sur votre pièce d'identité. Les autres verront seulement votre photo, votre prénom et l'initiale de votre nom.</p>
+    <label for="ln">Nom</label><input id="ln" autocomplete="family-name" value="${esc(r.last_name || '')}">
+    <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(r.first_name || '')}">
+    <label for="bd">Date de naissance</label><input id="bd" type="date" autocomplete="bday" value="${esc(r.birthdate || '')}" max="${maxBirth()}">
+    <p class="tiny">Vous devez avoir 18 ans ou plus.</p>
+    <label for="bc">Ville de naissance</label><input id="bc" value="${esc(r.birth_city || '')}">
+    <label for="bp">Pays de naissance</label><input id="bp" autocomplete="country-name" value="${esc(r.birth_country || 'France')}">
+    <label for="em">Adresse email</label><input id="em" type="email" inputmode="email" autocomplete="email" placeholder="prenom@exemple.fr" value="${esc(r.email || '')}">
+    <label for="tel">Numéro de mobile</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(r.tel || '')}">
+    <label>Photo de profil</label>
+    <div class="photo-pick">${r.photo ? `<img id="regimg" class="av-xl" src="${r.photo}" alt="Votre photo">` : '<span id="regimg" class="av-xl">👤</span>'}
+    <div><p class="tiny" style="margin:0">Mettez-vous en valeur : une photo nette de votre visage, depuis vos fichiers ou prise maintenant.</p>
+    <label class="btn alt" for="regf" style="margin:8px 0 0">${r.photo ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="regf" type="file" accept="image/*" hidden data-regphoto="1"></div></div>
+    <div id="e3" class="err"></div><button class="btn" data-a="regStart">Valider et vérifier mon identité</button>
+    <p class="tiny">Ensuite : photo de votre pièce d'identité + selfie (Stripe Identity), puis email de confirmation.</p>
+    <button class="btn alt" data-a="toLogin">J'ai déjà un compte</button>`;
+  }
+
+  // ── Connecté : compte d'avant la nouvelle inscription, à compléter ──
+  if (!(S.me?.first_name && S.priv?.last_name && S.priv?.phone && S.priv?.birthdate && S.me?.avatar_url)) {
+    return `<h2>Votre profil</h2><p class="mut">Le nom doit être le même que sur votre pièce d'identité.</p>
     <label for="ln">Nom</label><input id="ln" autocomplete="family-name" value="${esc(S.priv?.last_name)}">
     <label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="${esc(S.me?.first_name)}">
-    <label for="em2">Adresse email</label><input id="em2" type="email" value="${esc(S.session.user.email)}" disabled>
     <label for="tel">Numéro de mobile</label><input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(S.priv?.phone || '')}">
-    <label for="bd">Date de naissance</label><input id="bd" type="date" autocomplete="bday" value="${esc(S.priv?.birthdate || '')}" max="${new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10)}">
-    <p class="tiny" id="agetxt">${S.priv?.birthdate ? age(S.priv.birthdate) + ' ans' : 'Vous devez avoir 18 ans ou plus.'}</p>
-    <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.priv?.postal_address || '')}</textarea>
+    <label for="bd">Date de naissance</label><input id="bd" type="date" autocomplete="bday" value="${esc(S.priv?.birthdate || '')}" max="${maxBirth()}">
     <label>Photo de profil</label>
     <div class="photo-pick">${S.me?.avatar_url ? `<img class="av-xl" src="${esc(S.me.avatar_url)}" alt="Votre photo">` : '<span class="av-xl">👤</span>'}
-    <div><p class="tiny" style="margin:0">Choisissez une photo dans vos fichiers ou prenez-en une. Elle s'affiche à côté de vos missions et candidatures.</p>
-    <label class="btn alt" for="avf" style="margin:8px 0 0">${S.me?.avatar_url ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="avf" type="file" accept="image/*" hidden data-avatar="1"></div></div>
+    <div><label class="btn alt" for="avf" style="margin:0">${S.me?.avatar_url ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="avf" type="file" accept="image/*" hidden data-avatar="1"></div></div>
     <div id="e3" class="err"></div><button class="btn" data-a="saveName">Continuer</button>`;
   }
-  if (st === 3) {
+  if (!S.me?.id_verified) {
     const s = S.priv?.identity_status;
-    return `${head}<h2>Pièce d'identité + selfie</h2>
-    <p class="mut">Vous photographiez votre pièce en direct, puis vous faites un selfie. Le visage est comparé automatiquement par Stripe Identity. Confia ne garde ni la photo de la pièce ni le selfie.</p>
+    return `<h2>Pièce d'identité + selfie</h2>
+    <p class="mut">Vous photographiez votre pièce en direct, puis vous faites un selfie. Confia ne garde ni la photo de la pièce ni le selfie.</p>
     ${s === 'processing' ? `<div class="card"><b>Vérification en cours…</b><p class="tiny">En général moins de 2 minutes.</p><button class="btn alt" data-a="refresh">Actualiser</button></div>` : ''}
-    ${s === 'duplicate' ? `<div class="card"><b>Cette pièce d'identité est déjà utilisée par un autre compte.</b><p class="tiny">Un seul compte par personne. Si c'est une erreur, contactez Confia.</p></div>` : ''}
-    ${s === 'failed' ? `<div class="card"><b>La vérification n'a pas marché.</b><p class="tiny">Photo floue, reflet ou visage différent. Réessayez dans un endroit bien éclairé.</p></div>` : ''}
+    ${s === 'duplicate' ? `<div class="card"><b>Cette pièce d'identité est déjà utilisée par un autre compte.</b><p class="tiny">Un seul compte par personne.</p></div>` : ''}
+    ${s === 'failed' ? `<div class="card"><b>La vérification n'a pas marché.</b><p class="tiny">Réessayez dans un endroit bien éclairé.</p></div>` : ''}
     ${s === 'duplicate' ? '' : `<button class="btn" data-a="identity">${s === 'processing' ? 'Recommencer' : s === 'failed' ? 'Réessayer' : 'Vérifier mon identité'}</button>`}`;
   }
-  if (st === 4) return `${head}<h2>Justificatif de domicile</h2>
-    <p class="mut">Facture d'énergie, d'internet ou avis d'imposition de moins de 3 mois, au même nom que la pièce. Seule l'équipe Confia peut le voir.</p>
-    ${S.priv?.address_status === 'rejected' ? '<div class="card"><b>Votre justificatif a été refusé.</b><p class="tiny">Envoyez un document récent, lisible et à votre nom.</p></div>' : ''}
-    <label for="dom">Ajouter le justificatif</label><input id="dom" type="file" accept="image/*,application/pdf">
-    <div id="e4" class="err"></div><button class="btn mint" data-a="sendAddress">Terminer l'inscription</button>`;
-  return `<h2>Compte vérifié ✓</h2><p class="mut">Vous pouvez publier des demandes. Pour proposer vos services et être payé, activez aussi vos versements.</p>
-    <a class="btn" href="#missions">Voir les missions</a><a class="btn alt" href="#versements">Activer mes versements</a><a class="btn alt" href="#questionnaire">Remplir le questionnaire (facultatif)</a>`;
+
+  // ── Compte actif : les 50 % restants ──
+  const ad = S.priv?.address_status, p = pct(S.me);
+  return `<h2>Compte vérifié ✓</h2><p class="mut">Vous pouvez publier des demandes et postuler. Complétez votre profil pour inspirer davantage confiance.</p>
+    <div class="card"><span class="mut">Profil complété</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div></div>
+    <div class="card"><b>Informations supplémentaires · +20 %</b>
+    <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.priv?.postal_address || '')}</textarea>
+    ${ad === 'ok' ? '<p class="tiny">Justificatif de domicile validé ✓</p>' : ad === 'pending' ? '<p class="tiny">Justificatif de domicile envoyé, en contrôle.</p>' : `
+    ${ad === 'rejected' ? '<p class="tiny"><b>Votre justificatif a été refusé.</b> Envoyez un document récent, lisible et à votre nom.</p>' : ''}
+    <label for="dom">Justificatif de domicile (facture ou avis d'imposition de moins de 3 mois)</label><input id="dom" type="file" accept="image/*,application/pdf">`}
+    <div id="e4" class="err"></div><button class="btn mint" data-a="sendAddress">Enregistrer</button></div>
+    <a class="btn" href="#questionnaire">Questionnaire · +30 %</a>
+    <a class="btn alt" href="#versements">Activer mes versements (pour être payé)</a>
+    <a class="btn alt" href="#missions">Voir les missions</a>`;
 };
 
 V.versements = async () => {
@@ -221,7 +264,8 @@ V.profil = async () => {
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
   <div class="info">${[
     ['Email confirmé', '✓'],
-    ['Mobile', S.priv?.phone ? '✓ (confirmation SMS au lancement)' : 'à ajouter'],
+    ['Mobile', S.priv?.phone ? '✓' : 'à ajouter'],
+    ['Naissance', S.priv?.birth_city ? `${esc(S.priv.birth_city)} (${esc(S.priv.birth_country || '')})` : '—'],
     ["Pièce d'identité + selfie", S.me?.id_verified ? '✓' : 'à faire'],
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
     ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
@@ -229,7 +273,7 @@ V.profil = async () => {
     ['Questionnaire', `${nAns(S.me?.quiz)} / ${QUIZ.length}`],
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
-  ${isVerified() ? '' : '<a class="btn" href="#inscription">Terminer ma vérification</a>'}
+  <a class="btn" href="#inscription">${isVerified() ? 'Compléter mon profil' : 'Terminer ma vérification'}</a>
   <a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer' : 'Remplir'} mon questionnaire</a></div>
   <a class="btn alt" href="#versements">Mes versements</a>
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
@@ -591,47 +635,79 @@ const A = {
   toList: () => document.getElementById('missions-liste')?.scrollIntoView({ behavior: 'smooth' }),
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
 
-  async sendMail() {
+  toLogin() { S.login = true; S.mailSent = false; render(); },
+  toSignup() { S.login = false; S.mailSent = false; render(); },
+  async loginMail() {
     S.email = val('em').toLowerCase().replace(/\s/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(S.email)) return err('e1', 'Adresse email invalide.');
-    const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { emailRedirectTo: location.origin + location.pathname } });
-    if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
+    const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : /signups? not allowed|not found/i.test(error.message) ? "Aucun compte avec cet email. Créez un compte." : "L'envoi de l'email a échoué.");
     S.mailSent = true; await render(); toast('Email envoyé. Regardez votre boîte mail (et les spams).', 6000);
+  },
+  async regStart() {
+    const r = S.reg = { ...(S.reg || {}), last_name: val('ln'), first_name: val('fn'), birthdate: val('bd'), birth_city: val('bc'), birth_country: val('bp'), email: val('em').toLowerCase().replace(/\s/g, ''), tel: val('tel') };
+    if (r.last_name.length < 2 || r.first_name.length < 2) return err('e3', 'Nom et prénom obligatoires.');
+    if (!r.birthdate) return err('e3', 'Date de naissance obligatoire.');
+    if (r.birthdate > maxBirth()) return err('e3', 'Vous devez avoir 18 ans ou plus pour vous inscrire.');
+    if (r.birth_city.length < 2 || r.birth_country.length < 2) return err('e3', 'Ville et pays de naissance obligatoires.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(r.email)) return err('e3', 'Adresse email invalide.');
+    const phone = frPhone(r.tel); if (!phone) return err('e3', 'Numéro de mobile français obligatoire (06 ou 07).');
+    if (!r.photo) return err('e3', 'Ajoutez votre photo de profil.');
+    const out = await fn('signup', { action: 'start', first_name: r.first_name, last_name: r.last_name, birthdate: r.birthdate, birth_city: r.birth_city, birth_country: r.birth_country, email: r.email, phone, photo: r.photo }).catch(e => (err('e3', e.message), null));
+    if (!out) return;
+    regSet({ id: out.id, token: out.token, email: r.email, state: 'identity' });
+    location.href = out.url;
+  },
+  async regRetry() {
+    const R = regGet(); if (!R) return render();
+    const { url } = await fn('signup', { action: 'retry', id: R.id, token: R.token }); location.href = url;
+  },
+  async regCheck() { await regFinish(); },
+  regRestart() { regSet(null); S.regStatus = null; render(); },
+  async resendReg() {
+    const R = regGet(); if (!R) return render();
+    const { error } = await sb.auth.signInWithOtp({ email: R.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
+    toast('Email renvoyé.', 5000);
   },
   async checkMailCode() {
     const token = val('otp').replace(/\s/g, '');
     if (!/^\d{6}$/.test(token)) return err('e2', 'Le code fait 6 chiffres.');
-    const { error } = await sb.auth.verifyOtp({ email: S.email, token, type: 'email' });
+    const { error } = await sb.auth.verifyOtp({ email: S.email || regGet()?.email, token, type: 'email' });
     if (error) return err('e2', 'Code incorrect ou expiré. Utilisez le dernier email reçu.');
     S.mailSent = false; await reload(); toast('✓ Email confirmé');
   },
   async saveName() {
-    const f = val('fn'), l = val('ln'), phone = frPhone(val('tel')), bd = val('bd'), addr = val('pa0');
+    const f = val('fn'), l = val('ln'), phone = frPhone(val('tel')), bd = val('bd');
     if (l.length < 2 || f.length < 2) return err('e3', 'Nom et prénom obligatoires.');
     if (!phone) return err('e3', 'Numéro de mobile français obligatoire (06 ou 07).');
     if (!bd) return err('e3', 'Date de naissance obligatoire.');
     const b = new Date(bd), lim = new Date(); lim.setFullYear(lim.getFullYear() - 18);
     if (b > lim) return err('e3', 'Vous devez avoir 18 ans ou plus pour vous inscrire.');
-    if (addr.length < 8) return err('e3', 'Adresse postale complète obligatoire.');
     const uid = S.session.user.id;
     // on enregistre d'abord les informations (la photo peut être ajoutée ensuite)
     await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
-    const { error } = await sb.from('profiles_private').update({ last_name: l, phone, birthdate: bd, postal_address: addr }).eq('id', uid);
+    const { error } = await sb.from('profiles_private').update({ last_name: l, phone, birthdate: bd }).eq('id', uid);
     if (error) return err('e3', /duplicate|unique/i.test(error.message) ? 'Ce numéro est déjà utilisé par un autre compte. Un seul compte par personne.' : 'Enregistrement impossible, veuillez réessayer.');
     if (!S.me?.avatar_url) { await loadMe(); return err('e3', 'Ajoutez votre photo de profil pour continuer.'); }
     await reload();
   },
   async identity() { const { url } = await fn('identity-start'); location.href = url; },
   async refresh() { try { await fn('identity-start', { check: true }); } catch {} await reload(); },
-  async sendAddress(x, e, k, btn) {
-    const f = $('#dom').files[0]; if (!f) return err('e4', 'Ajoutez votre justificatif.');
-    if (f.size > 10e6) return err('e4', 'Fichier trop lourd (10 Mo max).');
-    const path = `${S.session.user.id}/${Date.now()}-${f.name.replace(/[^\w.\-]/g, '_')}`;
-    const up = await sb.storage.from('address-docs').upload(path, f);
-    if (up.error) return err('e4', "L'envoi a échoué, veuillez réessayer.");
-    const { error } = await sb.rpc('submit_address', { p_path: path });
-    if (error) return err('e4', error.message);
-    await reload(); toast('Justificatif envoyé. Votre compte est actif pendant le contrôle.');
+  async sendAddress() {
+    const addr = val('pa0'), f = $('#dom')?.files?.[0];
+    if (addr.length < 8) return err('e4', 'Adresse postale complète obligatoire.');
+    const { error: e0 } = await sb.from('profiles_private').update({ postal_address: addr }).eq('id', S.session.user.id);
+    if (e0) return err('e4', 'Enregistrement impossible, veuillez réessayer.');
+    if (f) {
+      if (f.size > 10e6) return err('e4', 'Fichier trop lourd (10 Mo max).');
+      const path = `${S.session.user.id}/${Date.now()}-${f.name.replace(/[^\w.\-]/g, '_')}`;
+      const up = await sb.storage.from('address-docs').upload(path, f);
+      if (up.error) return err('e4', "L'envoi a échoué, veuillez réessayer.");
+      const { error } = await sb.rpc('submit_address', { p_path: path });
+      if (error) return err('e4', error.message);
+    }
+    await reload(); toast(f ? 'Justificatif envoyé, il sera contrôlé.' : '✓ Adresse enregistrée');
   },
   async consentLoc() {
     const { error } = await sb.from('profiles_private').update({ location_consent_at: new Date().toISOString() }).eq('id', S.session.user.id);
@@ -769,6 +845,7 @@ const A = {
       ${u.avatar_url ? `<button class="btn alt" data-a="rmAvatar" data-x="${esc(u.id)}">Retirer cette photo (inappropriée)</button>` : ''}<div class="info">
       ${row('Email', `<a href="mailto:${esc(u.email)}">${esc(u.email)}</a>`)}
       ${row('Date de naissance', u.birthdate ? new Date(u.birthdate).toLocaleDateString('fr-FR') : '—')}
+      ${row('Lieu de naissance', u.birth_city ? esc(u.birth_city + ' (' + (u.birth_country || '') + ')') : '—')}
       ${row('Adresse postale', esc(u.postal_address || '—'))}
       ${row('Mobile', u.phone ? `<a href="tel:${esc(u.phone)}">${esc(u.phone)}</a>` : '—')}
       ${row('Inscrit le', dt(u.created_at))}
@@ -818,6 +895,38 @@ async function sendAvatar(input) {
   } catch (e) { toast(e.message || 'Photo illisible, essayez une autre.'); }
 }
 
+// Photo de profil choisie pendant l'inscription (avant le compte) : recadrée 512 px, gardée en mémoire
+async function regPhoto(input) {
+  const f = input.files?.[0]; if (!f) return;
+  try {
+    const img = await createImageBitmap(f);
+    const side = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 512;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 512, 512);
+    S.reg = { ...(S.reg || {}), photo: c.toDataURL('image/jpeg', 0.85) };
+    const el = $('#regimg'); if (el) el.outerHTML = `<img id="regimg" class="av-xl" src="${S.reg.photo}" alt="Votre photo">`;
+  } catch { toast('Photo illisible, essayez une autre.'); }
+}
+
+// Retour de Stripe pendant l'inscription : si l'identité est vérifiée, le compte est créé et l'email de connexion part
+async function regFinish(tries = 1) {
+  const R = regGet(); if (!R) return;
+  S.regStatus = 'checking'; await render();
+  for (let i = 0; i < tries; i++) {
+    let out; try { out = await fn('signup', { action: 'finish', id: R.id, token: R.token }); } catch (e) { S.regStatus = 'processing'; toast(e.message); break; }
+    S.regStatus = out.status;
+    if (out.status === 'verified') {
+      regSet({ ...R, state: 'mail' });
+      const { error } = await sb.auth.signInWithOtp({ email: R.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+      if (error) toast(/rate|limit|seconds/i.test(error.message) ? "Trop d'emails envoyés : touchez « Renvoyer l'email » dans quelques minutes." : "L'envoi de l'email a échoué : touchez « Renvoyer l'email ».", 7000);
+      else toast('Identité vérifiée ✓ Email de connexion envoyé.', 6000);
+      break;
+    }
+    if (out.status !== 'processing') break;
+    if (i < tries - 1) await new Promise(r => setTimeout(r, 4000));
+  }
+  await render();
+}
+
 // Photo avant / après : envoi dans le stockage privé puis enregistrement côté serveur
 async function sendProof(input) {
   const f = input.files?.[0]; if (!f) return;
@@ -843,13 +952,16 @@ document.addEventListener('input', e => {
   const q = e.target.dataset.q; if (q === undefined || !S.me) return;
   const quiz = S.me.quiz = S.me.quiz || {}; (quiz[q] = quiz[q] || { c: [], t: '' }).t = e.target.value; updPct(); saveQuizSoon();
 });
-document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); });
+document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
 addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); render(true); });
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
 
 (async () => {
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
   await loadMe();
+  if (S.session) regSet(null);
+  if (location.hash === '#inscription-retour') { location.hash = '#inscription'; if (!S.session) { regFinish(8); return; } }
+  if (!S.session && regGet()?.state === 'identity' && location.hash === '#inscription') { regFinish(1); return; }
   if (!location.hash || location.hash === '#missions') { const lj = await liveJob(); if (lj) location.hash = lj.href; }
   await render();
   // retour de la vérification d'identité : on actualise quelques fois le temps que Stripe confirme
