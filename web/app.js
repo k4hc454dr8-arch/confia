@@ -410,6 +410,8 @@ V.admin = async () => {
     const gps = (la, ln) => la ? ` · <a href="https://www.openstreetmap.org/?mlat=${la}&mlon=${ln}#map=18/${la}/${ln}" target="_blank" rel="noopener">GPS</a>` : '';
     return `<div class="card"><span class="badge r">À trancher</span><h3 style="margin-top:8px">${esc(j.missions.title)} · ${eur(j.price_cents)}</h3>
     <p class="tiny">Demandeur : ${nm(j.req_p)} · Intervenant : ${nm(j.worker_p)} · Créneau ${slot(j.missions)}</p>
+    <div class="row2"><button class="btn alt" data-a="fiche" data-x="${j.requester}">Fiche demandeur</button><button class="btn alt" data-a="fiche" data-x="${j.worker}">Fiche intervenant</button></div>
+    <p class="tiny">Début : ${j.started_at ? dt(j.started_at) + gps(j.start_lat, j.start_lng) : 'jamais commencée'} · Fin : ${j.ended_at ? dt(j.ended_at) + gps(j.end_lat, j.end_lng) : '—'}</p>
     <p><b>Motif :</b> ${esc(d.reason)}</p>
     ${j.validation === 'photo' ? `<div class="pics"><figure><div class="ill">${b ? `<img src="${esc(b)}" alt="Avant">` : ''}</div><figcaption>Avant${j.before_at ? ' · ' + dt(j.before_at) : ' : aucune'}${gps(j.before_lat, j.before_lng)}</figcaption></figure>
       <figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>Après${j.after_at ? ' · ' + dt(j.after_at) : ' : aucune'}${gps(j.after_lat, j.after_lng)}</figcaption></figure></div>`
@@ -626,6 +628,27 @@ const A = {
     sheet(`<h3>Confirmer : ${label} ?</h3><p class="mut">L'argent part tout de suite, ce n'est pas annulable.</p><button class="btn" data-a="decideGo" data-x="${x}" data-k="${k}" data-n="${esc(val('note' + x))}">Oui, ${label}</button>`);
   },
   async decideGo(x, e, k, btn) { await fn('admin-decide', { dispute_id: +x, decision: k, note: btn.dataset.n || null }); sheet(''); toast('Décision appliquée.'); render(); },
+  // Fiche complète d'un compte (litiges) : identité, contact, historique, liens vers les preuves
+  async fiche(x) {
+    const { data: u, error } = await sb.rpc('admin_user_info', { p_user: x });
+    if (error || !u) return toast('Fiche indisponible.');
+    const doc = u.address_doc_path ? (await sb.storage.from('address-docs').createSignedUrl(u.address_doc_path, 900)).data?.signedUrl : null;
+    const row = (a, b) => `<div><span>${a}</span><b>${b}</b></div>`;
+    sheet(`<h3>${esc(u.first_name)} ${esc(u.last_name)}</h3><div class="info">
+      ${row('Email', `<a href="mailto:${esc(u.email)}">${esc(u.email)}</a>`)}
+      ${row('Mobile', u.phone ? `<a href="tel:${esc(u.phone)}">${esc(u.phone)}</a>` : '—')}
+      ${row('Inscrit le', dt(u.created_at))}
+      ${row('Dernière connexion', u.last_sign_in_at ? dt(u.last_sign_in_at) : '—')}
+      ${row("Pièce d'identité", u.id_verified ? '✓ vérifiée' : esc(u.identity_status))}
+      ${row('Pièce + selfie', u.identity_session_id ? `<a href="https://dashboard.stripe.com/identity/verification-sessions/${esc(u.identity_session_id)}" target="_blank" rel="noopener">voir chez Stripe</a>` : '—')}
+      ${row('Justificatif de domicile', doc ? `<a href="${esc(doc)}" target="_blank" rel="noopener">voir le document</a> (${esc(u.address_status)})` : esc(u.address_status))}
+      ${row('Versements', u.payouts_enabled ? '✓ actifs' : 'non')}
+      ${row('Missions demandées / faites', `${u.missions_requested} / ${u.missions_worked}`)}
+      ${row('Note', u.rating ? '★ ' + u.rating : '—')}
+      ${row('Litiges', u.disputes)}
+      ${row('Cartons', u.excluded ? '🟥 exclu' : u.yellow_cards ? '🟨 × ' + u.yellow_cards : 'aucun')}
+    </div>`);
+  },
   async addrOk(x) { await sb.rpc('review_address', { p_user: x, p_ok: true }); render(); },
   async addrKo(x) { await sb.rpc('review_address', { p_user: x, p_ok: false }); render(); },
 };

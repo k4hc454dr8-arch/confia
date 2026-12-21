@@ -1,0 +1,2 @@
+-- Fiche complète d'un utilisateur, réservée à l'admin (litiges) : voir la base pour le corps de la fonction
+-- public.admin_user_info(p_user uuid) returns json  (email, mobile, nom, inscription, identité, justificatif, historique, cartons)
