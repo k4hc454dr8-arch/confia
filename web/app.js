@@ -34,7 +34,8 @@ const byPhoto = c => PHOTO_CATS.includes(c);
 const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
 // Fiche d'une personne (photo, avis, réponses au questionnaire) : visible par ceux qui vont travailler avec elle
 const FICHES = [];
-const starTxt = p => p?.rating_count ? `★ ${String(p.rating).replace('.', ',')} (${p.rating_count} avis)` : 'Nouveau · pas encore noté';
+const pts = n => `⭐ ${(n || 0).toLocaleString('fr-FR')} pts`;
+const starTxt = p => (p?.rating_count ? `★ ${String(p.rating).replace('.', ',')} (${p.rating_count} avis)` : 'Nouveau · pas encore noté') + (p?.score ? ` · ${pts(p.score)}` : '');
 const rateBtn = (j, p) => !['released','split'].includes(j.status) ? '' : S.myReviews?.[j.id] ? `<p class="tiny">Vous avez noté ${nm(p)} : ${'★'.repeat(S.myReviews[j.id])}</p>` : `<button class="btn alt" data-a="review" data-x="${j.id}" data-k="${nm(p)}">Noter ${nm(p)}</button>`;
 const ficheLink = p => { FICHES.push(p); return `<button class="tiny" style="all:unset;color:var(--mint-d,#0a7);font-size:13px;cursor:pointer;display:block;margin-top:2px" data-a="fiche" data-x="${FICHES.length - 1}">Voir sa fiche ›</button>`; };
 const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
@@ -140,13 +141,26 @@ async function loadMe() {
   S.session = (await sb.auth.getSession()).data.session;
   if (!S.session) { S.me = S.priv = null; return; }
   const uid = S.session.user.id;
-  const [a, b] = await Promise.all([
+  const [a, b, c] = await Promise.all([
     sb.from('profiles').select('*').eq('id', uid).single(),
     sb.from('profiles_private').select('*').eq('id', uid).single(),
+    sb.from('community_profiles').select('*').eq('user_id', uid).maybeSingle(),
   ]);
-  S.me = a.data; S.priv = b.data;
+  S.me = a.data; S.priv = b.data; S.com = c.data;
   if (S.me) S.me._addrPending = S.priv?.address_status === 'pending';
+  claimRef();
 }
+
+// Invitations : le code du lien est gardé sur le téléphone jusqu'à ce que le compte soit vérifié
+const REF = 'confia_ref';
+try { const q = new URLSearchParams(location.search), r = q.get('ref'); if (r) { localStorage.setItem(REF, r.slice(0, 20)); history.replaceState(null, '', location.pathname + location.hash); } } catch {}
+async function claimRef() {
+  let r; try { r = localStorage.getItem(REF); } catch {}
+  if (!r || !isVerified()) return;
+  const { data } = await sb.rpc('claim_invite', { p_code: r });
+  if (data && data !== 'attente') try { localStorage.removeItem(REF); } catch {}
+}
+async function loadInvite() { if (!S.invite) S.invite = (await sb.rpc('my_invite')).data; return S.invite; }
 
 // ───────── Écrans ─────────
 const V = {};
@@ -179,6 +193,7 @@ const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></
 V.accueil = async () => {
   if (!S.session) return V.missions();
   const waiting = await pendingAnswers();
+  loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
     ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'M12 5v14M5 12h14'],
     ['missions', 'Trouver une mission', 'Gagner de l\'argent', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'],
@@ -190,14 +205,18 @@ V.accueil = async () => {
   return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
-  <div class="tiles">${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
+  <div class="points"><a href="#score"><span class="st">⭐</span><span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
+  <div class="tiles"><a class="com" href="#pseudo"><span>💬</span><span><b>Découvrir la communauté</b><span>${S.com ? `Bientôt ouverte · vous êtes ${esc(S.com.pseudo)}` : 'Bientôt ouverte · réservez votre pseudo'}</span></span></a>${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
 };
 
 V.missions = async () => {
-  let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)')
+  let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz)')
     .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
   const grp = GROUPS.find(g => g[0] === S.filter); if (grp) q = q.in('category', [...grp[1].map(c => c[0]), ...(OLD[grp[0]] || [])]);
   const { data: list = [] } = await q;
+  // même jour : les demandeurs qui ont le plus de points d'abord
+  const jour = m => new Date(m.slot_start).toLocaleDateString('sv');
+  (list || []).sort((a, b) => jour(a).localeCompare(jour(b)) || (b.req?.score || 0) - (a.req?.score || 0));
   const waiting = await pendingAnswers();
   return S.session ? `<h2>Missions disponibles</h2>${missionList(list)}` : `${`<div class="visit"><span><b>Mode visiteur</b> · Inscrivez-vous pour accéder à toutes les fonctionnalités et réserver le meilleur prestataire près de chez vous.</span><a href="#inscription">S'inscrire</a></div>`}
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Confirmez qu'elle a eu lieu, ou signalez un problème. L'argent reste bloqué en attendant. →</span></a>` : ''}
@@ -441,12 +460,68 @@ V.argent = async () => {
   <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Virez-le dans les 90 jours. <a href="#versements">Changer de compte bancaire</a></p>`;
 };
 
+// ───────── Score ─────────
+const KINDS = { mission: 'Mission terminée', note: 'Note reçue', invitation: 'Ami inscrit grâce à vous', carton: 'Carton jaune' };
+V.score = async () => {
+  if (!S.session) return need('voir vos points');
+  const [{ data: ev }, inv] = await Promise.all([sb.from('score_events').select('kind, points, created_at').order('created_at', { ascending: false }).limit(20), loadInvite().catch(() => null)]);
+  return `<a class="back" href="#accueil">← Accueil</a><h2>Mes points</h2>
+  <div class="lock"><div class="big" style="font-size:44px">⭐ ${(S.me?.score || 0).toLocaleString('fr-FR')}</div></div>
+  <button class="btn big-go" data-a="share">Partager Confia</button><p class="tiny">Vous gagnez 50 000 points quand un ami s'inscrit avec votre lien et vérifie son identité.${inv?.count ? ` <b>Déjà ${inv.count} ami${inv.count > 1 ? 's' : ''} !</b>` : ''}</p>
+  <h3 class="sec">Comment gagner des points</h3>${SCORE_RULES}
+  ${ev?.length ? `<h3 class="sec">Mes derniers points</h3><div class="info">${ev.map(e => `<div><span>${KINDS[e.kind] || 'Points'}<br><span class="tiny">${dt(e.created_at)}</span></span><b>${e.points > 0 ? '+' : e.points < 0 ? '−' : ''}${Math.abs(e.points).toLocaleString('fr-FR')}</b></div>`).join('')}</div>` : ''}`;
+};
+const SCORE_RULES = `<div class="info"><div><span>Mission terminée (demandeur et intervenant)</span><b>+100 000</b></div><div><span>Note 5 étoiles</span><b>+100 000</b></div><div><span>Note 4 étoiles</span><b>+50 000</b></div><div><span>Ami inscrit et vérifié (10 par mois maximum)</span><b>+50 000</b></div><div><span>Note 1 ou 2 étoiles</span><b>−100 000</b></div><div><span>Carton jaune</span><b>−300 000</b></div></div>`;
+
+// ───────── Pseudo et avatar de la communauté ─────────
+const LIKES = ['🥾 Rando', '🎲 Jeux', '🍳 Cuisine', '🎵 Musique', '⚽ Sport', '🎬 Cinéma', '📚 Lecture', '🌱 Jardin', '🐶 Animaux', '🎨 Création', '🎮 Jeux vidéo', '✈️ Voyages'];
+const AV_ORDER = ['avataaars', 'adventurer', 'bigSmile', 'personas', 'lorelei', 'notionists'];
+const AV_PARTS = { skinColor: 'Peau', head: 'Visage', top: 'Cheveux', hair: 'Cheveux', hairColor: 'Couleur des cheveux', eyes: 'Yeux', eyebrows: 'Sourcils', brows: 'Sourcils', nose: 'Nez', mouth: 'Bouche', lips: 'Bouche', beard: 'Barbe', facialHair: 'Barbe', glasses: 'Lunettes', accessories: 'Accessoire', earrings: 'Boucles d\'oreilles', clothing: 'Habits', body: 'Habits', clothesColor: 'Couleur des habits', clothingColor: 'Couleur des habits', gesture: 'Geste' };
+const AV_BG = ['ffd9b8', 'c9e7ff', 'ffd3e6', 'd8f5c9', 'ece8ff', 'fff1b8', 'b8f5d0', 'ffffff'];
+const AV_SKIP = ['vomit', 'xDizzy', 'cry'];
+const loadAv = () => window.CONFIA_AV ? Promise.resolve() : (loadAv.p ||= new Promise((ok, ko) => { const t = document.createElement('script'); t.src = 'avatars.js?v=1'; t.onload = ok; t.onerror = () => { loadAv.p = null; ko(new Error('Avatars indisponibles, réessayez.')); }; document.head.append(t); }));
+// Choix possibles pour une partie ; '' = sans (lunettes, barbe…)
+const avChoices = (style, k) => { if (k === 'backgroundColor') return AV_BG; const pr = CONFIA_AV.styles[style].schema.properties, d = pr[k]; if (!d) return [];
+  const l = (d.items?.enum || d.default || []).filter(v => !AV_SKIP.includes(v)); return pr[k + 'Probability'] ? ['', ...l] : l; };
+const avKeys = style => ['backgroundColor', ...Object.keys(AV_PARTS)].filter(k => avChoices(style, k).length > 1);
+const pick = l => l[Math.floor(Math.random() * l.length)];
+const AV_GRUMPY = /sad|frown|angry|concern|grimace|disbelief|scream|unimpress|confus|pacifier/i; // possibles, mais jamais au hasard
+const avRandom = style => ({ style, opts: Object.fromEntries(avKeys(style).map(k => { const l = avChoices(style, k); return [k, l[0] === '' && !['top', 'hair'].includes(k) && Math.random() < .85 ? '' : pick(l.filter(v => v && !AV_GRUMPY.test(v)))]; })) });
+const avSvg = a => { const o = { seed: 'confia' }, pr = CONFIA_AV.styles[a.style].schema.properties;
+  for (const [k, v] of Object.entries(a.opts)) { if (v) o[k] = [v]; if (pr[k + 'Probability']) o[k + 'Probability'] = v ? 100 : 0; }
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(CONFIA_AV.createAvatar(CONFIA_AV.styles[a.style], o).toString()); };
+function drawAv() {
+  $('#avimg').src = avSvg(S.av);
+  document.querySelectorAll('#avst button').forEach(b => b.classList.toggle('on', b.dataset.x === S.av.style));
+  $('#avparts').innerHTML = avKeys(S.av.style).map(k => `<div class="avp"><button type="button" data-a="avNext" data-x="${k}" data-k="-1" aria-label="Précédent">‹</button><span>${k === 'backgroundColor' ? 'Fond' : AV_PARTS[k]}</span><button type="button" data-a="avNext" data-x="${k}" data-k="1" aria-label="Suivant">›</button></div>`).join('');
+}
+V.pseudo = async () => {
+  if (!isVerified()) return need('choisir votre pseudo');
+  await loadAv();
+  const c = S.com || {};
+  S.av = c.avatar && CONFIA_AV.styles[c.avatar.style] ? structuredClone(c.avatar) : S.av || avRandom('avataaars');
+  S.likes = new Set(c.interests || []);
+  setTimeout(() => $('#avimg') && drawAv(), 0);
+  return `<a class="back" href="#accueil">← Accueil</a><h2>${S.com ? 'Mon profil de communauté' : 'Votre pseudo'}</h2>
+  <p>La communauté ouvre bientôt. Préparez votre profil : les autres membres verront votre pseudo, <b>jamais votre vrai nom ni votre adresse</b>.</p>
+  <label for="ps">Pseudo</label><input id="ps" data-pseudo="1" maxlength="20" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Ex. Soleil38" value="${esc(c.pseudo || '')}"><p class="tiny" id="psok" style="margin:6px 0 0">3 à 20 lettres ou chiffres, sans espace. Évitez votre nom.</p>
+  <label>Mon avatar</label><div class="avbox"><img id="avimg" alt="Mon avatar"><button type="button" class="btn alt" data-a="avDice">🎲 Au hasard</button></div>
+  <div class="avst" id="avst">${AV_ORDER.map(k => `<button type="button" data-a="avStyle" data-x="${k}" aria-label="Changer de style"><img alt="" src="${avSvg(avRandom(k))}"></button>`).join('')}</div>
+  <div id="avparts" class="avparts"></div>
+  <label for="cy">Ma ville</label><input id="cy" maxlength="60" placeholder="Ex. Vienne" value="${esc(c.city || '')}">
+  <label>Mes centres d'intérêt</label><div class="chips" style="flex-wrap:wrap;padding-top:4px">${LIKES.map(l => `<button type="button" class="chip ${S.likes.has(l) ? 'on' : ''}" data-a="like" data-x="${l}">${l}</button>`).join('')}</div>
+  <label class="okc"><input type="checkbox" id="cj" ${c.joined ? 'checked' : ''}><span><b>Rejoindre la communauté</b><br>Facultatif. À l'ouverture, les membres pourront voir mon pseudo, mon avatar, ma ville et mes centres d'intérêt.</span></label>
+  <div id="ec" class="err"></div><button class="btn big-go" data-a="saveCom">Enregistrer</button>${S.com ? '' : '<a class="btn alt" href="#accueil">Plus tard</a>'}`;
+};
+
 V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>Comment ça marche</h2>
   <div class="card"><h3>Prix et commission</h3><p>Le demandeur fixe le prix de la mission. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste.</p>
   <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
   <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire : virement classique gratuit, ou virement instantané avec 1 % de frais, affichés avant de valider.</p></div>
   <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
-  <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune, le compte est exclu.</p></div>`;
+  <div class="card"><h3>Points et classement</h3><p>À date égale, les demandes des personnes qui ont le plus de points s'affichent en premier. Le demandeur voit aussi en premier les candidats qui ont le plus de points. La note en étoiles reste toujours affichée.</p>${SCORE_RULES}</div>
+  <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune, le compte est exclu.</p></div>
+  <p class="tiny" style="margin-top:16px">Avatars : Pablo Stanley, Zoish, Lisa Wischofsky, Draftbit et Ashley Seo (CC BY 4.0 pour ces trois derniers), avec DiceBear.</p>`;
 
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
@@ -462,11 +537,14 @@ V.profil = async () => {
     ['Compte bancaire', S.priv?.payouts_enabled ? '✓' : 'à ajouter pour être payé'],
     ['Partage de position', S.priv?.location_consent_at ? '✓ accepté' : 'non accepté'],
     ['Questionnaire', `${nAns(S.me?.quiz)} / ${nTot(S.me?.quiz)}`],
+    ['Points', (S.me?.score || 0).toLocaleString('fr-FR')],
+    ['Pseudo', S.com ? esc(S.com.pseudo) : 'à choisir'],
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
   <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
   <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#argent">Mon porte-monnaie</a>
+  <a class="btn alt" href="#pseudo">${S.com ? 'Mon pseudo et mon avatar' : 'Choisir mon pseudo'}</a>
   <a class="btn alt" href="#aide">Comment ça marche</a>
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
   <a class="btn ${hasPw() ? 'alt' : 'mint'}" href="#motdepasse">${hasPw() ? 'Changer mon mot de passe' : '🔑 Créer mon mot de passe'}</a>
@@ -564,8 +642,8 @@ V.suivi = async () => {
   S.myReviews = Object.fromEntries((mine || []).map(r => [r.job_id, r.stars]));
   const [offers, myJobs, myMissions] = await Promise.all([
     sb.from('offers').select('*, missions(title, slot_start, slot_end, city)').eq('worker', uid).in('status', ['pending','refused']).order('created_at', {ascending:false}).limit(30),
-    sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
-    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
+    sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
+    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
   ]);
   const jobs = myJobs.data || [];
   const work = jobs.filter(j => j.worker === uid), asked = jobs.filter(j => j.requester === uid);
@@ -601,7 +679,7 @@ V.suivi = async () => {
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
     ${rateBtn(j, j.worker_p)}
   </div>`;
-  const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending');
+  const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending').sort((a, b) => (b.w?.score || 0) - (a.w?.score || 0));
     return `<div class="card"><span class="badge o">Ouverte</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · ${eur(m.price_cents)}</p>
     ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">${starTxt(o.w)} · profil ${pct(o.w)} % · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}${ficheLink(o.w)}</div></div>
       <div class="row2" style="margin-top:8px"><button class="btn" data-a="acceptOffer" data-x="${o.id}">Accepter</button><button class="btn alt" data-a="refuseOffer" data-x="${o.id}">Refuser</button></div>`).join('') : '<p class="tiny">En attente de candidatures…</p>'}
@@ -808,7 +886,7 @@ V.admin = async () => {
       <p>À relancer : <b>${nm(j.req_p)}</b>${ph[j.requester] ? ` · <a href="tel:${esc(ph[j.requester])}">${esc(ph[j.requester])}</a>` : ''}</p></div>`);
   })();
   const [{ data: ds }, { data: addr }] = await Promise.all([
-    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz))').eq('status', 'open').order('created_at'),
+    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz))').eq('status', 'open').order('created_at'),
     sb.from('profiles_private').select('id,last_name,address_doc_path').eq('address_status', 'pending').limit(30),
   ]);
   const cards = await Promise.all((ds || []).map(async d => {
@@ -844,6 +922,8 @@ function sheet(html) {
   $('#sheet').innerHTML = html ? `<div class="ov" data-a="close"><div class="sheet" role="dialog" aria-modal="true">${html}<button class="btn alt" data-a="close">Annuler</button></div></div>` : '';
 }
 
+const shareSheet = url => sheet(`<h3>Partager Confia</h3><p>Envoyez ce lien à vos amis :</p><p class="card" style="overflow-wrap:anywhere;user-select:all">${esc(url)}</p><button class="btn" data-a="copy" data-x="${esc(url)}">Copier le lien</button>`);
+
 // ───────── Navigation ─────────
 function route() {
   const h = /access_token/.test(location.hash) ? 'inscription' : /error_description/.test(location.hash) ? (regGet() ? 'inscription' : 'connexion') : (location.hash.slice(1) || 'accueil');
@@ -854,7 +934,7 @@ function route() {
 }
 function navBar(cur) {
   const it = [...(S.session ? [['accueil','Accueil','M4 11l8-7 8 7v9h-5v-6H9v6H4z']] : []), ['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
-  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
+  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', score:'accueil', pseudo:'accueil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
   if (!S.session) map.accueil = 'missions';
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
@@ -908,7 +988,7 @@ const A = {
     if (pw.length < 8) return err('e1', '8 caractères minimum.');
     const { error } = await sb.auth.updateUser({ password: pw, data: { has_password: true } });
     if (error) return err('e1', /different/i.test(error.message) ? 'C\'est déjà votre mot de passe actuel. Choisissez-en un autre.' : /weak|leaked|pwned|easy/i.test(error.message) ? 'Mot de passe trop facile à deviner. Choisissez-en un autre.' : /reauth|recent|session/i.test(error.message) ? 'Par sécurité, reconnectez-vous avec un lien par email, puis réessayez.' : 'Enregistrement impossible, veuillez réessayer.');
-    await loadMe(); toast('✓ Mot de passe enregistré', 5000); location.hash = '#accueil';
+    await loadMe(); toast('✓ Mot de passe enregistré', 5000); location.hash = isVerified() && !S.com ? '#pseudo' : '#accueil';
   },
   async loginMail() {
     S.email = val('em').toLowerCase().replace(/\s/g, '');
@@ -1097,6 +1177,24 @@ const A = {
   async payoutGo(x) {
     let r; try { r = await fn('wallet', { action: 'payout', method: x }); } finally { sheet(''); }
     toast(`✓ ${eur(r.amount)} envoyés vers votre compte bancaire.`, 6000); await render();
+  },
+  async share() {
+    const inv = S.invite || await loadInvite();
+    const url = `${location.origin}/${inv?.code ? '?ref=' + inv.code : ''}`, text = "Je te conseille Confia : de l'aide du quotidien par des personnes vérifiées, près de chez toi.";
+    if (navigator.share) { try { await navigator.share({ title: 'Confia', text, url }); } catch (e) { if (e.name !== 'AbortError') shareSheet(url); } return; }
+    shareSheet(url);
+  },
+  async copy(x) { try { await navigator.clipboard.writeText(x); toast('✓ Lien copié'); } catch { toast('Appuyez longtemps sur le lien pour le copier.'); } },
+  avDice() { S.av = avRandom(pick(AV_ORDER)); drawAv(); },
+  avStyle(x) { S.av = avRandom(x); drawAv(); },
+  avNext(x, e, k) { const l = avChoices(S.av.style, x), i = l.indexOf(S.av.opts[x] ?? l[0]); S.av.opts[x] = l[(i + +k + l.length) % l.length]; $('#avimg').src = avSvg(S.av); },
+  like(x, e, k, btn) { S.likes.has(x) ? S.likes.delete(x) : S.likes.add(x); btn.classList.toggle('on', S.likes.has(x)); },
+  async saveCom() {
+    const ps = val('ps');
+    if (!/^[\p{L}\p{N}_.-]{3,20}$/u.test(ps)) return err('ec', 'Pseudo : 3 à 20 lettres ou chiffres, sans espace.');
+    const { error } = await sb.rpc('save_community', { p_pseudo: ps, p_city: val('cy'), p_interests: [...S.likes], p_avatar: S.av, p_joined: $('#cj').checked });
+    if (error) return err('ec', error.code === 'P0001' ? error.message : 'Enregistrement impossible, veuillez réessayer.');
+    await loadMe(); toast('✓ Votre profil est enregistré'); location.hash = '#accueil';
   },
   async nudge(x) {
     const { error } = await sb.rpc('nudge_offer', { p_offer: +x });
@@ -1302,7 +1400,9 @@ document.addEventListener('input', e => {
   const q = e.target.dataset.q; if (q === undefined || !S.me) return;
   const quiz = S.me.quiz = S.me.quiz || {}; (quiz[q] = quiz[q] || { c: [], t: '' }).t = e.target.value; updPct(); saveQuizSoon();
 });
-document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
+document.addEventListener('change', async e => {
+  if (e.target.dataset.pseudo) { const v = val('ps'); if (v.length < 3) return; const { data } = await sb.rpc('pseudo_free', { p: v }); if ($('#psok') && val('ps') === v) $('#psok').innerHTML = data ? '<b style="color:#1f8a55">✓ Ce pseudo est libre</b>' : '<b style="color:var(--red)">Ce pseudo n\'est pas disponible</b>'; return; }
+ if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
 addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); render(true); });
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (!afterLink()) render(); }), 0); });
 
