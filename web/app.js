@@ -16,16 +16,17 @@ const gross = n => { let g = Math.round(n * 100 / (100 - COM)); while (net(g) < 
 // Types de missions, regroupés. photo = validation par photos avant/après, sinon par code.
 // [nom, sous-catégories, dessin de l'icône]. Une clé ajoutée ici doit aussi l'être dans la base (missions_category_check, photo_category).
 const GROUPS = [
-  ['Maison', [['menage','Ménage'], ['grand_menage','Grand ménage / fin de chantier'], ['vitres','Vitres'], ['repassage','Repassage / linge'], ['repas','Préparation de repas'], ['courses','Courses'], ['rangement','Rangement et tri'], ['absence','Plantes et courrier pendant une absence']], 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
-  ['Travaux', [['bricolage','Petit bricolage'], ['peinture','Peinture'], ['montage','Montage de meubles'], ['pose','Étagères, rideaux, cadres'], ['reparation','Petites réparations']], 'M14.5 6.5a4 4 0 0 1 5-5l-2.8 2.8 3 3L22.5 4.500a4 4 0 0 1-5 5L8 19a2.100 2.100 0 0 1-3-3z'],
-  ['Jardin et extérieur', [['jardin','Jardinage'], ['tonte','Tonte'], ['haies','Taille de haies'], ['feuilles','Ramassage de feuilles'], ['terrasse','Nettoyage de terrasse'], ['lavage_auto','Lavage de voiture']], 'M12 21v-9M12 12c0-4-3-6-8-6 0 4 3 6 8 6zM12 14c0-4 3-6 8-6 0 4-3 6-8 6z'],
-  ['Déménagement et transport', [['demenagement','Aide au déménagement'], ['porter','Porter un meuble lourd'], ['livraison','Livraison d\'un objet'], ['dechetterie','Aller à la déchetterie']], 'M2 6h12v11H2zM14 10h4l4 4v3h-8M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'],
-  ['Accompagnement', [['compagnie','Tenir compagnie'], ['rdv','Aller à un rendez-vous'], ['sortie','Balade / sortie'], ['lecture','Lecture et jeux'], ['visite','Visite régulière']], 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.5-3.500 3-5 6.500-5s6 1.500 6.500 5M16 4.500a3.500 3.500 0 0 1 0 6M18 15.500c2 .6 3.200 2 3.500 4.500'],
-  ['Animaux', [['chien','Promenade de chien'], ['garde_animaux','Garde à domicile'], ['nourrir','Visite pour nourrir']], 'M12 12c-3 0-5.500 3-5.500 5.500 0 1.500 1 2.500 2.500 2.500 1.200 0 2-.5 3-.5s1.800.5 3 .5c1.500 0 2.500-1 2.500-2.500C17.500 15 15 12 12 12zM5 10v1M9 5v2M15 5v2M19 10v1'],
-  ['Numérique', [['info','Téléphone et tablette'], ['ordinateur','Ordinateur'], ['internet','Box internet et télé'], ['demarches','Démarches en ligne']], 'M8 2.500h8a1.500 1.500 0 0 1 1.500 1.500v16a1.500 1.500 0 0 1-1.500 1.500H8A1.500 1.500 0 0 1 6.500 20V4A1.500 1.500 0 0 1 8 2.500zM11 18.500h2'],
-  ['Cours et papiers', [['cours','Soutien scolaire'], ['administratif','Papiers et dossiers']], 'M4 5c3-1 6-.5 8 1 2-1.500 5-2 8-1v14c-3-1-6-.5-8 1-2-1.500-5-2-8-1zM12 6v14'],
-  ['Autre besoin', [['autre','Autre besoin']], 'M5 12h.01M12 12h.01M19 12h.01'],
+  ['Maison', [['menage','Ménage'], ['grand_menage','Grand ménage / fin de chantier'], ['vitres','Vitres'], ['repassage','Repassage / linge'], ['repas','Préparation de repas'], ['courses','Courses'], ['rangement','Rangement et tri'], ['absence','Plantes et courrier pendant une absence']], 'maison'],
+  ['Travaux', [['bricolage','Petit bricolage'], ['peinture','Peinture'], ['montage','Montage de meubles'], ['pose','Étagères, rideaux, cadres'], ['reparation','Petites réparations']], 'travaux'],
+  ['Jardin et extérieur', [['jardin','Jardinage'], ['tonte','Tonte'], ['haies','Taille de haies'], ['feuilles','Ramassage de feuilles'], ['terrasse','Nettoyage de terrasse'], ['lavage_auto','Lavage de voiture']], 'jardin'],
+  ['Déménagement et transport', [['demenagement','Aide au déménagement'], ['porter','Porter un meuble lourd'], ['livraison','Livraison d\'un objet'], ['dechetterie','Aller à la déchetterie']], 'camion'],
+  ['Accompagnement', [['compagnie','Tenir compagnie'], ['rdv','Aller à un rendez-vous'], ['sortie','Balade / sortie'], ['lecture','Lecture et jeux'], ['visite','Visite régulière']], 'coeur'],
+  ['Animaux', [['chien','Promenade de chien'], ['garde_animaux','Garde à domicile'], ['nourrir','Visite pour nourrir']], 'patte'],
+  ['Numérique', [['info','Téléphone et tablette'], ['ordinateur','Ordinateur'], ['internet','Box internet et télé'], ['demarches','Démarches en ligne']], 'tel'],
+  ['Cours et papiers', [['cours','Soutien scolaire'], ['administratif','Papiers et dossiers']], 'livre'],
+  ['Autre besoin', [['autre','Autre besoin']], 'points'],
 ];
+const ico = n => `<img class="i3" src="i3/${n}.webp" alt="" width="64" height="64">`; // objets en 3D
 const CATS = Object.fromEntries(GROUPS.flatMap(g => g[1]));
 Object.assign(CATS, { travaux: 'Travaux', animaux: 'Animaux' }); // anciennes clés
 const OLD = { Travaux: ['travaux'], Animaux: ['animaux'] };
@@ -189,30 +190,27 @@ const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.m
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 
 // Accueil d'une personne connectée : de grosses icônes, une action par case
-const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 V.accueil = async () => {
   if (!S.session) return V.missions();
   const waiting = await pendingAnswers();
   const news = S.com?.joined ? (await sb.rpc('community_badge')).data || 0 : 0;
   const tm = await loadTeam();
-  const ps = await pushState();
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
-    ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'M12 5v14M5 12h14'],
-    ['missions', 'Trouver une mission', 'Gagner de l\'argent', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'],
-    ['suivi', 'Mes missions', 'En cours et terminées', 'M8 6h12M8 12h12M8 18h12M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2'],
-    ['argent', 'Mon porte-monnaie', 'Mon argent, mes virements', 'M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11M16 13.5h.01'],
-    ['profil', 'Mon profil', `Complété à ${pct(S.me)} %`, 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6'],
-    ['aide', 'Comment ça marche', 'Prix, règles, annulation', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01'],
+    ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'plus'],
+    ['missions', 'Trouver une mission', 'Gagner de l\'argent', 'loupe'],
+    ['suivi', 'Mes missions', 'En cours et terminées', 'liste'],
+    ['argent', 'Mon porte-monnaie', 'Mon argent, mes virements', 'monnaie'],
+    ['profil', 'Mon profil', `Complété à ${pct(S.me)} %`, 'profil'],
+    ['aide', 'Comment ça marche', 'Prix, règles, annulation', 'aide'],
   ];
   return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
-  ${ps === 'oui' || ps === 'impossible' ? '' : '<a class="alert" href="#notifs"><b>🔔 Activer les notifications</b><span>Soyez prévenu sur ce téléphone à chaque étape. →</span></a>'}
   ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
   ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
-  <div class="points"><a href="#score"><span class="st">⭐</span><span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
-  <div class="tiles"><a class="com" href="#communaute"><span>💬</span><span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
+  <div class="points"><a href="#score">${ico('etoile')}<span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
+  <div class="tiles"><a class="com" href="#communaute">${ico('bulles')}<span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>${tiles.map(([h, t, d, p]) => `<a class="tile t-${h}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
 };
 
 V.missions = async () => {
@@ -533,7 +531,23 @@ async function pushState() {
 }
 const pushKeep = async sub => { const k = sub.toJSON(); await rpc('push_save', { p_endpoint: k.endpoint, p_p256dh: k.keys.p256dh, p_auth: k.keys.auth }); };
 // À chaque ouverture : ce téléphone reste relié au bon compte
-async function pushSync() { try { if (S.session && await pushState() === 'oui') { navigator.serviceWorker.register('sw.js'); await pushKeep(await pushSub()); } } catch (e) { console.warn(e); } }
+async function pushSync() { try { if (S.session && await pushState() === 'oui') { navigator.serviceWorker.register('sw.js'); await pushKeep(await pushSub()); } else await pushAsk(); } catch (e) { console.warn(e); } }
+async function pushOn() {
+  await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready;
+  S.pkey ||= await rpc('push_key'); if (!S.pkey) throw new Error('Connexion difficile, veuillez réessayer.');
+  await pushKeep(await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: S.pkey }));
+  try { localStorage.removeItem('sansNotif'); } catch {}
+}
+// La demande d'autorisation du téléphone s'affiche d'elle-même. Apple et Firefox exigent un premier appui sur l'écran, n'importe où.
+let asked = false;
+async function pushAsk() {
+  let off; try { off = localStorage.getItem('sansNotif'); } catch {}
+  if (asked || off || await pushState() !== 'non') return;
+  asked = true; S.pkey = await rpc('push_key');
+  if (Notification.permission === 'granted') return pushOn();
+  const ask = () => { Notification.requestPermission().then(p => p === 'granted' && pushOn()).catch(e => console.warn(e)); };
+  if (!isIOS && window.chrome) ask(); else addEventListener('click', ask, { once: true, capture: true });
+}
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && /^#[\w-]+$/.test(e.data.go)) { if (location.hash === e.data.go) render(); else location.hash = e.data.go; } });
 V.notifs = async () => {
   if (!S.session) return need('recevoir des notifications');
@@ -541,7 +555,7 @@ V.notifs = async () => {
   if (st === 'non') S.pkey = await rpc('push_key');
   const box = {
     installer: `<p>Sur iPhone, il faut d'abord ajouter Confia à votre écran d'accueil. C'est une règle d'Apple.</p>
-      <ol class="pas"><li>Touchez le bouton <b>Partager</b> de votre navigateur (le carré avec une flèche ↑, parfois caché derrière <b>•••</b>).</li><li>Descendez et touchez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li><li>Fermez cette page et ouvrez Confia avec sa <b>nouvelle icône</b>.</li><li>Connectez-vous, puis touchez <b>🔔 Activer les notifications</b> sur l'accueil.</li></ol>
+      <ol class="pas"><li>Touchez le bouton <b>Partager</b> de votre navigateur (le carré avec une flèche ↑, parfois caché derrière <b>•••</b>).</li><li>Descendez et touchez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li><li>Fermez cette page et ouvrez Confia avec sa <b>nouvelle icône</b>.</li><li>Connectez-vous, touchez l'écran, puis <b>Autoriser</b> quand l'iPhone le demande.</li></ol>
       <p class="tiny">La connexion se fait avec votre email et votre mot de passe. ${hasPw() ? '' : '<a href="#motdepasse">Créez d\'abord votre mot de passe</a>, sinon vous ne pourrez pas vous connecter dans l\'icône.'}</p>`,
     impossible: `<p>Ce navigateur ne sait pas recevoir de notifications. ${isIOS ? 'Mettez votre iPhone à jour (iOS 16.4 ou plus récent).' : 'Essayez avec Chrome, à jour.'} En attendant, vous êtes prévenu par email.</p>`,
     refuse: `<p>Les notifications sont bloquées sur ce téléphone.</p><p>${isIOS ? 'Ouvrez <b>Réglages → Notifications → Confia</b>, puis activez <b>Autoriser les notifications</b>.' : 'Touchez le cadenas à côté de l\'adresse du site, puis <b>Autorisations → Notifications → Autoriser</b>.'}</p>`,
@@ -560,7 +574,7 @@ const avImg = (a, c = '') => `<img class="cav ${c}" src="${avOf(a)}" alt="">`;
 const cTabs = on => `<div class="ctabs">${[['', 'Chat'], ['trouver', 'Trouver'], ['amis', 'Mes amis']].map(([k, l]) => `<a class="${k === on ? 'on' : ''}" href="#communaute${k ? '-' + k : ''}">${l}${k === 'amis' && S.cNews ? ` <i>${S.cNews}</i>` : ''}</a>`).join('')}<a href="#pseudo">Mon profil</a></div>`;
 const misCard = m => m ? `<a class="mis" href="#mission-${m.id}"><b>${esc(m.title)}</b><span>${esc(m.city)} · ${m.open ? eur(net(m.price)) : 'déjà prise ou passée'}</span></a>` : '';
 const cJoin = () => S.session ? `<a class="btn" style="background:#6b4eff;color:#fff" href="#pseudo">Rejoindre pour écrire</a>` : `<a class="btn" style="background:#6b4eff;color:#fff" href="#inscription">S'inscrire pour écrire</a>`;
-const chatRow = m => m.bot ? `<div class="cm bot"><span class="cav rb">🤖</span><div class="cb"><b>ConfiaBot · robot</b>${esc(m.body)}</div></div>`
+const chatRow = m => m.bot ? `<div class="cm bot"><img class="cav rb" src="i3/robot.webp" alt=""><div class="cb"><b>ConfiaBot · robot</b>${esc(m.body)}</div></div>`
   : m.mine ? `<div class="cm me"><div class="cb">${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}${m.seen ? ' · vu' : ''}</time></div></div>`
   : `<div class="cm">${m.who ? avImg(m.who.a) : ''}<div class="cb">${m.who ? `<b>${esc(m.who.p)} <span>Niv. ${m.who.lvl}</span></b>` : ''}${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}</time></div>${S.session ? `<button class="dots" data-a="msgMenu" data-x="${m.id}" aria-label="Options">⋯</button>` : ''}</div>`;
 let chatTimer;
@@ -585,7 +599,7 @@ const teamRow = (m, own) => {
   if (m.kind === 'auto') return `<div class="cm sos"><div class="cb"><b>Message automatique</b>${esc(m.body)}<span class="tels">${['3114', '3919', '17', '15', '112'].filter(n => m.body.includes('le ' + n)).map(n => `<a href="tel:${n}">📞 ${n}</a>`).join('')}</span></div></div>`;
   const right = own === (m.kind === 'membre');
   return right ? `<div class="cm me"><div class="cb">${esc(m.body)}<time>${dt(m.at)}${m.seen ? ' · lu' : ''}${m.by ? ' · ' + esc(m.by) : ''}</time></div></div>`
-    : `<div class="cm">${own ? '<span class="cav rb">✨</span>' : avImg(S.eq?.a)}<div class="cb"><b>${own ? 'L\'équipe Confia' : esc(S.eq?.p)}</b>${esc(m.body)}<time>${dt(m.at)}</time></div></div>`;
+    : `<div class="cm">${own ? '<img class="cav rb" src="i3/magie.webp" alt="">' : avImg(S.eq?.a)}<div class="cb"><b>${own ? 'L\'équipe Confia' : esc(S.eq?.p)}</b>${esc(m.body)}<time>${dt(m.at)}</time></div></div>`;
 };
 const tBar = (kind, h = '') => `<form class="cbar white" data-form="cSend" data-kind="${kind}" data-h="${h}"><textarea id="cmsg" rows="2" maxlength="3000" placeholder="${kind === 'mon' ? 'Écrivez ce que vous voulez…' : 'Votre réponse…'}" aria-label="Message"></textarea><button type="submit" aria-label="Envoyer">➤</button></form>`;
 const loadTeam = async () => { if (S.session) S.team = (await sb.rpc('team_badge')).data || S.team; return S.team || {}; };
@@ -623,7 +637,7 @@ V.aidants = async () => {
   <form data-form="helperAsk"><label for="hp">Son pseudo</label><input id="hp" maxlength="20" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Ex. Soleil38"><button class="btn" type="submit">Ajouter</button></form>
   <h3 class="sec">Aidants (${list.length})</h3>${list.map(m => `<div class="frow">${avImg(m.a)}<div><b>${esc(m.p)}</b></div><button class="sm line" data-a="helperOff" data-x="${esc(m.p)}">Retirer</button></div>`).join('') || '<p class="mut">Personne pour l\'instant : vous répondez seul.</p>'}`;
 };
-const cBar = (kind, h = '') => `<form class="cbar" data-form="cSend" data-kind="${kind}" data-h="${h}">${kind === 'chat' ? '<button type="button" class="bt" data-a="askBot" aria-label="Demander à ConfiaBot">🤖</button>' : ''}<input id="cmsg" maxlength="${kind === 'dm' ? 1000 : 500}" autocomplete="off" enterkeyhint="send" placeholder="Écrire un message…" aria-label="Message"><button type="submit" aria-label="Envoyer">➤</button></form>`;
+const cBar = (kind, h = '') => `<form class="cbar" data-form="cSend" data-kind="${kind}" data-h="${h}">${kind === 'chat' ? '<button type="button" class="bt" data-a="askBot" aria-label="Demander à ConfiaBot"><img src="i3/robot.webp" alt=""></button>' : ''}<input id="cmsg" maxlength="${kind === 'dm' ? 1000 : 500}" autocomplete="off" enterkeyhint="send" placeholder="Écrire un message…" aria-label="Message"><button type="submit" aria-label="Envoyer">➤</button></form>`;
 const mRow = (m, right) => `<div class="frow">${avImg(m.a)}<div><b>${esc(m.p)}</b><span>${[m.city, `Niveau ${m.lvl}`].filter(Boolean).map(esc).join(' · ')}</span>${m.likes?.length ? `<span>${m.likes.slice(0, 4).map(esc).join('  ')}</span>` : ''}</div>${right}</div>`;
 V.communaute = async tab => {
   await loadAv();
@@ -669,7 +683,7 @@ V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'
 
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
-  const p = pct(S.me), ad = S.priv?.address_status;
+  const p = pct(S.me), ad = S.priv?.address_status, tm = await loadTeam();
   return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
   <div class="info">${[
@@ -686,15 +700,12 @@ V.profil = async () => {
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
-  <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
-  <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#argent">Mon porte-monnaie</a>
-  <a class="btn alt" href="#pseudo">${S.com ? 'Mon pseudo et mon avatar' : 'Choisir mon pseudo'}</a>
-  <a class="btn alt" href="#notifs">🔔 Notifications</a>
-  <a class="btn alt" href="#aide">Comment ça marche</a>
-  ${S.team?.team || S.me?.is_admin ? '<a class="btn alt" href="#equipe">✨ Messages reçus</a>' : ''}
-  ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
-  <a class="btn ${hasPw() ? 'alt' : 'mint'}" href="#motdepasse">${hasPw() ? 'Changer mon mot de passe' : '🔑 Créer mon mot de passe'}</a>
-  <button class="btn red" data-a="logout">Se déconnecter</button>`;
+  ${p >= 100 ? '' : `<a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a>`}</div>
+  <div class="pgrid">${[
+    ['#argent', 'monnaie', 'Porte-monnaie'], ['#pseudo', 'avatar', S.com ? 'Pseudo et avatar' : 'Choisir mon pseudo'], ['#notifs', 'cloche', 'Notifications'],
+    ['#questionnaire', 'quiz', 'Questionnaire'], ['#motdepasse', 'cle', hasPw() ? 'Mot de passe' : 'Créer mon mot de passe', hasPw() ? '' : '!'], ['#aide', 'aide', 'Comment ça marche'],
+    ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération']] : []),
+  ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>`;
 };
 
 V.questionnaire = async () => {
@@ -1084,11 +1095,11 @@ function route() {
   return { name: V[name] ? name : 'missions', id };
 }
 function navBar(cur) {
-  const it = [...(S.session ? [['accueil','Accueil','M4 11l8-7 8 7v9h-5v-6H9v6H4z']] : []), ['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
+  const it = [...(S.session ? [['accueil','Accueil','maison']] : []), ['missions','Missions','loupe'], ['publier','Publier','plus'], ['suivi','Suivi','liste'], ['profil','Profil','profil']];
   const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', score:'accueil', pseudo:'accueil', communaute:'accueil', ami:'accueil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
   if (!S.session) map.accueil = 'missions';
   const c = map[cur] || cur;
-  $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
+  $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}">${ico(d)}${l}</a>`).join('');
   $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm line" href="#connexion">Se connecter</a><a class="sm" href="#inscription">S'inscrire</a>`;
 }
 let rendering = 0;
@@ -1256,15 +1267,13 @@ const A = {
   async notifOn() {
     const p = await Notification.requestPermission();
     if (p === 'granted') {
-      await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready;
-      if (!S.pkey) throw new Error('Connexion difficile, veuillez réessayer.');
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: S.pkey });
-      await pushKeep(sub); await rpc('push_test'); toast('✓ Notifications activées. Un essai arrive.', 5000);
+      await pushOn(); await rpc('push_test'); toast('✓ Notifications activées. Un essai arrive.', 5000);
     }
     await render();
   },
   async notifTest() { await rpc('push_test'); toast('Essai envoyé : il arrive dans quelques secondes.', 5000); },
-  async notifOff() { const s = await pushSub(); if (s) { await rpc('push_drop', { p_endpoint: s.endpoint }); await s.unsubscribe(); } toast('Notifications désactivées sur ce téléphone'); await render(); },
+  async notifOff() { const s = await pushSub(); if (s) { await rpc('push_drop', { p_endpoint: s.endpoint }); await s.unsubscribe(); } try { localStorage.setItem('sansNotif', '1'); } catch {} toast('Notifications désactivées sur ce téléphone'); await render(); },
+  logoutAsk() { sheet('<h3>Se déconnecter ?</h3><p>Il faudra votre email et votre mot de passe pour revenir.</p><button class="btn red" data-a="logout">Oui, me déconnecter</button>'); },
   async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut(); location.hash = '#accueil'; await reload(); },
 
   qc(x, e, k, btn) {
