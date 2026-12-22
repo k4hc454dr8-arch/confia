@@ -61,7 +61,7 @@ Deno.serve(async (req) => {
       account: accountId,
       use_case: {
         type: "account_onboarding",
-        account_onboarding: { configurations: ["recipient"], refresh_url: `${SITE_URL}/#versements`, return_url: `${SITE_URL}/#versements` },
+        account_onboarding: { refresh_url: `${SITE_URL}/#versements`, return_url: `${SITE_URL}/#versements` },
       },
     });
     return json({ url: link.url });
