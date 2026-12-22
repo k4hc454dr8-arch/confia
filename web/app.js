@@ -541,7 +541,7 @@ async function chatLoop(kind, h, first) {
   } catch (e) { if (first) { $('#chat').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; } }
   chatTimer = setTimeout(() => chatLoop(kind, h), 4000);
 }
-const cBar = (kind, h = '') => `<form class="cbar" data-form="cSend" data-kind="${kind}" data-h="${h}"><input id="cmsg" maxlength="${kind === 'dm' ? 1000 : 500}" autocomplete="off" enterkeyhint="send" placeholder="Écrire un message…" aria-label="Message"><button type="submit" aria-label="Envoyer">➤</button></form>`;
+const cBar = (kind, h = '') => `<form class="cbar" data-form="cSend" data-kind="${kind}" data-h="${h}">${kind === 'chat' ? '<button type="button" class="bt" data-a="askBot" aria-label="Demander à ConfiaBot">🤖</button>' : ''}<input id="cmsg" maxlength="${kind === 'dm' ? 1000 : 500}" autocomplete="off" enterkeyhint="send" placeholder="Écrire un message…" aria-label="Message"><button type="submit" aria-label="Envoyer">➤</button></form>`;
 const mRow = (m, right) => `<div class="frow">${avImg(m.a)}<div><b>${esc(m.p)}</b><span>${[m.city, `Niveau ${m.lvl}`].filter(Boolean).map(esc).join(' · ')}</span>${m.likes?.length ? `<span>${m.likes.slice(0, 4).map(esc).join('  ')}</span>` : ''}</div>${right}</div>`;
 V.communaute = async tab => {
   await loadAv();
@@ -565,7 +565,7 @@ V.communaute = async tab => {
     ${bl.length ? `<h3 class="sec">Bloqués</h3>${bl.map(m => mRow(m, `<button class="sm line" data-a="cUnblock" data-x="${m.h}">Débloquer</button>`)).join('')}` : ''}`;
   }
   setTimeout(() => chatLoop('chat', '', true), 0);
-  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Un message envoyé ne peut plus être supprimé. Ne donnez pas vos coordonnées.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
+  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Un message envoyé ne peut plus être supprimé. Ne donnez pas vos coordonnées.<br>Une question ? Touchez 🤖. ConfiaBot est une IA (Claude, d'Anthropic) : il lit les derniers messages du chat et peut se tromper.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
 };
 V.ami = async h => {
   if (!S.com?.joined) return V.communaute();
@@ -1269,6 +1269,7 @@ const A = {
     await rpc(dm ? 'dm_send' : 'chat_send', dm ? { p_h: h, p_body: t } : { p_body: t });
     i.value = ''; i.focus(); await chatLoop(f.dataset.kind, h, true);
   },
+  askBot() { const i = $('#cmsg'); if (!/@confiabot/i.test(i.value)) i.value = '@ConfiaBot ' + i.value; i.focus(); },
   async cFind() { S.fCity = val('fc'); await render(); },
   cLike(x) { S.fLike = x; render(); },
   async fAsk(x) { const r = await rpc('friend_request', { p_h: x }); sheet(''); toast(r === 'ami' ? '✓ Vous êtes amis' : '✓ Demande envoyée'); if (route().id) render(); },

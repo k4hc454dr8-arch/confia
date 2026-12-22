@@ -174,3 +174,4 @@ img.av{object-fit:cover;padding:0}
 body.chat #livebar{display:none}body.chat #app{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .cfind{display:flex;gap:8px;margin-top:12px}.cfind .sm{min-height:50px;flex:none}
 .frow{display:flex;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);text-decoration:none}.frow>div{flex:1}.frow b{display:block}.frow div span{display:block;font-size:13px;color:var(--mut)}.frow .last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cbar .bt{background:light-dark(#ece8ff,#221b45);font-size:21px}
