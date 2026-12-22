@@ -202,9 +202,7 @@ const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.m
 // Accueil d'une personne connectée : de grosses icônes, une action par case
 V.accueil = async () => {
   if (!S.session) return V.missions();
-  const waiting = await pendingAnswers();
-  const news = S.com?.joined ? (await sb.rpc('community_badge')).data || 0 : 0;
-  const tm = await loadTeam();
+  const [waiting, news, tm] = await Promise.all([pendingAnswers(), S.com?.joined ? sb.rpc('community_badge').then(r => r.data || 0) : 0, loadTeam()]);
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
     ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'plus'],
@@ -1070,8 +1068,8 @@ V.admin = async () => {
       <figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>Après${j.after_at ? ' · ' + dt(j.after_at) : ' : aucune'}${gps(j.after_lat, j.after_lng)}</figcaption></figure></div>`
     : `<table class="log"><tr><th>Heure</th><th>Code</th><th>Créneau</th></tr>${(log || []).map(l => `<tr><td>${dt(l.at)}${gps(l.lat, l.lng)}</td><td>${l.ok ? '✓' : '✗'}</td><td>${l.in_slot ? 'Dedans' : 'Hors'}</td></tr>`).join('') || '<tr><td colspan="3">Aucun code saisi</td></tr>'}</table>`}
     <label for="note${d.id}">Note (facultatif)</label><input id="note${d.id}">
-    <button class="btn" data-a="decide" data-x="${d.id}" data-k="pay_worker">Payer l'intervenant</button>
-    <div class="row2" style="margin-top:10px"><button class="btn alt" data-a="decide" data-x="${d.id}" data-k="refund">Rembourser</button><button class="btn alt" data-a="decide" data-x="${d.id}" data-k="split">Partager 50/50</button></div></div>`;
+    <button class="btn" data-a="decide" data-x="${d.id}" data-k="pay_worker" data-p="${j.price_cents}" data-f="${j.fee_cents}">Payer l'intervenant</button>
+    <div class="row2" style="margin-top:10px"><button class="btn alt" data-a="decide" data-x="${d.id}" data-k="refund" data-p="${j.price_cents}" data-f="${j.fee_cents}">Rembourser</button><button class="btn alt" data-a="decide" data-x="${d.id}" data-k="split" data-p="${j.price_cents}" data-f="${j.fee_cents}">Partager 50/50</button></div></div>`;
   }));
   const docs = await Promise.all((addr || []).map(async u => {
     const url = u.address_doc_path ? (await sb.storage.from('address-docs').createSignedUrl(u.address_doc_path, 900)).data?.signedUrl : null;
@@ -1113,19 +1111,30 @@ function navBar(cur) {
   $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm line" href="#connexion">Se connecter</a><a class="sm" href="#inscription">S'inscrire</a>`;
 }
 let rendering = 0;
-async function render(scroll = false) {
-  const r = route(), my = ++rendering;
+// Pages déjà vues : elles s'affichent aussitôt, puis se mettent à jour toutes seules
+const SEEN = new Map(), KEEP = ['accueil', 'missions', 'suivi', 'profil', 'aide', 'communaute', 'score', 'publier'];
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const WAIT = '<div class="wait" role="status" aria-label="Chargement"><i></i><i></i><i></i></div>';
+const glide = el => requestAnimationFrame(() => el.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' }));
+async function render(go = false) {
+  const r = route(), my = ++rendering, key = (S.session?.user.id || '') + r.name + '-' + (r.id || ''), main = $('#main');
+  const show = html => {
+    main.innerHTML = html;
+    document.body.classList.toggle('chat', r.name === 'ami' || (r.name === 'mon' && !!S.session) || (r.name === 'equipe' && !!r.id) || (r.name === 'communaute' && !r.id));
+  };
   navBar(r.name);
+  const old = go ? SEEN.get(key) : undefined;
+  if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) main.animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }); }
   try {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
-    $('#main').innerHTML = html;
-    document.body.classList.toggle('chat', r.name === 'ami' || (r.name === 'mon' && !!S.session) || (r.name === 'equipe' && !!r.id) || (r.name === 'communaute' && !r.id));
+    if (html !== old) show(html);
+    if (KEEP.includes(r.name)) SEEN.set(key, html);
     if (r.name === 'travail' || r.name === 'encours') mountMap();
     liveBar(r.name);
-  } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>`; }
-  if (scroll) scrollTo(0, 0);
+  } catch (e) { console.error(e); if (my === rendering) show('<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>'); }
 }
+(window.requestIdleCallback || setTimeout)(() => ['maison', 'loupe', 'plus', 'liste', 'profil', 'monnaie', 'aide', 'bulles', 'etoile', 'travaux', 'jardin', 'camion', 'coeur', 'patte', 'tel', 'livre', 'points', 'avatar', 'cloche', 'quiz', 'cle', 'sortie'].forEach(n => { new Image().src = `i3/${n}.webp`; }));
 const reload = async () => { await loadMe(); await render(); };
 
 // ───────── Actions ─────────
@@ -1285,7 +1294,7 @@ const A = {
   async notifOff() { const s = await pushSub(); if (s) { await rpc('push_drop', { p_endpoint: s.endpoint }); await s.unsubscribe(); } try { localStorage.setItem('sansNotif', '1'); } catch {} toast('Notifications désactivées sur ce téléphone'); await render(); },
   logoutAsk() { sheet('<h3>Se déconnecter ?</h3><p>Il faudra votre email et votre mot de passe pour revenir.</p><button class="btn red" data-a="logout">Oui, me déconnecter</button>'); },
   async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut({ scope: 'local' }); // ce téléphone seulement, pas les autres
-    location.hash = '#accueil'; await reload(); },
+    SEEN.clear(); location.hash = '#accueil'; await reload(); },
 
   qc(x, e, k, btn) {
     const q = S.me.quiz = S.me.quiz || {}; const a = q[x] = q[x] || { c: [], t: '' }; const c = (String(x).startsWith('r') ? QUIZ_R[+x.slice(1)] : QUIZ[+x])[1][k];
@@ -1434,13 +1443,14 @@ const A = {
     $('#pc').value = ''; $('#prest').hidden = true;
     const subs = GROUPS[+x][1];
     $('#psub').innerHTML = subs.length < 2 ? '' : `<label>2. Plus précisément ?</label><div class="choix">${subs.map(([c, l]) => `<button data-a="pickCat" data-x="${c}">${l}</button>`).join('')}</div>`;
-    if (subs.length < 2) A.pickCat(subs[0][0]);
+    if (subs.length < 2) A.pickCat(subs[0][0]); else glide($('#psub'));
   },
   pickCat(x, e, k, btn) {
     document.querySelectorAll('#psub button').forEach(b => b.classList.toggle('on', b === btn));
     $('#pc').value = x; $('#prest').hidden = false;
     $('#pt').placeholder = 'Ex. ' + EX[x][0]; $('#pd').placeholder = EX[x][1];
     $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous vérifiez, puis vous validez." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
+    glide($('#prest'));
   },
   async withdraw(x) { await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); render(); },
   async acceptOffer(x) {
@@ -1500,9 +1510,11 @@ const A = {
     S.myReviews = { ...(S.myReviews || {}), [x]: S.stars };
     sheet(''); toast('Merci pour votre note.'); render();
   },
-  async decide(x, e, k) {
+  async decide(x, e, k, btn) {
+    const p = +btn.dataset.p, f = +btn.dataset.f, half = Math.floor(p / 2), hw = half - Math.round(half * .15);
+    const [dem, int] = { pay_worker: [0, p - f], refund: [p, 0], split: [half, hw] }[k];
     const label = { pay_worker: "payer l'intervenant", refund: 'rembourser le demandeur', split: 'partager 50/50' }[k];
-    sheet(`<h3>Confirmer : ${label} ?</h3><p class="mut">L'argent part tout de suite, ce n'est pas annulable.</p><button class="btn" data-a="decideGo" data-x="${x}" data-k="${k}" data-n="${esc(val('note' + x))}">Oui, ${label}</button>`);
+    sheet(`<h3>Confirmer : ${label} ?</h3><div class="info"><div><span>Remboursé au demandeur</span><b>${eur(dem)}</b></div><div><span>Reçu par l'intervenant</span><b>${eur(int)}</b></div><div><span>Gardé par Confia</span><b>${eur(p - dem - int)}</b></div></div><p class="mut">L'argent part tout de suite, ce n'est pas annulable.</p><button class="btn" data-a="decideGo" data-x="${x}" data-k="${k}" data-n="${esc(val('note' + x))}">Oui, ${label}</button>`);
   },
   async decideGo(x, e, k, btn) { await fn('admin-decide', { dispute_id: +x, decision: k, note: btn.dataset.n || null }); sheet(''); toast('Décision appliquée.'); render(); },
   // Fiche complète d'un compte (litiges) : identité, contact, historique, liens vers les preuves

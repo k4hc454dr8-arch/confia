@@ -184,8 +184,8 @@ body.chat #livebar{display:none}body.chat #app{padding-bottom:calc(150px + env(s
 :root{--lift:0 1px 0 light-dark(#fff,#ffffff1f) inset,0 4px 0 light-dark(#c9bef0,#07050d),0 12px 22px light-dark(#4b2fb82e,#0007)}
 body{background:light-dark(#d5cbff,#0b0813)}
 #app{background:light-dark(linear-gradient(180deg,#a8f7cc 0,#e4defe 420px,#efebff 900px),#0f0b19);background:linear-gradient(180deg,light-dark(#a8f7cc,#0d3a26) 0,light-dark(#e2dbff,#171029) 420px,light-dark(#eeeaff,#100c1b) 900px)}
-.i3{display:block;object-fit:contain;filter:drop-shadow(0 6px 6px #1a0f4a40)}
-header{background:light-dark(#ffffffe0,#15111fe0);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:0;box-shadow:0 6px 18px #2a14801f}
+.i3{display:block;object-fit:contain}
+header{background:light-dark(#fbfffd,#15111f);border:0;box-shadow:0 6px 18px #2a14801f}
 .logo i{width:36px;height:36px;border-radius:12px;background:linear-gradient(160deg,#8dffc6,#12c76a);box-shadow:0 2px 0 #fff9 inset,0 3px 0 #0a8f4b,0 6px 10px #0a8f4b55}
 .card,.m,.step,.trust div,.lock,.frow{background:var(--card);box-shadow:var(--lift)}
 .card,.step,.lock{border:0;border-radius:22px}
@@ -224,3 +224,10 @@ nav .i3{width:34px;height:34px;opacity:.62;transition:transform .15s,opacity .15
 .rb{background:none;object-fit:contain}.cbar .bt{padding:3px;background:none}.cbar .bt img{width:40px;height:40px;display:block}.cbar button[type=submit]{background:linear-gradient(180deg,#8468ff,#5230f0);box-shadow:0 1px 0 #ffffff59 inset,0 3px 0 #331aa8}
 .hero{background:none}.visit{background:linear-gradient(90deg,#1b1430,#3a1fb0);color:#fff}.sticky{background:light-dark(#e6e0ff,#171029)}
 .sheet{border-radius:28px 28px 0 0}.code{background:linear-gradient(160deg,#9affcd,#2fdc87)}
+
+/* ───────── Fluidité ───────── */
+*{-webkit-tap-highlight-color:transparent}a,button,label,input,select,textarea{touch-action:manipulation}
+#psub,#prest{scroll-margin-top:84px}
+.wait i{display:block;height:96px;margin-top:16px;border-radius:22px;background:var(--card);opacity:.55;animation:pulse 1.2s infinite}.wait i:first-child{height:34px;width:60%}
+.sheet{animation:monte .22s cubic-bezier(.2,.8,.3,1)}@keyframes monte{from{transform:translateY(60px);opacity:.4}}
+.btn:disabled{animation:pulse 1s infinite}
