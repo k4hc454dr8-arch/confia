@@ -3,6 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+// la clé ne doit jamais sortir, même dans un message d'erreur
+const clean = (e: unknown) => String(e).replace(/sk-ant-[\w-]+/g, "***").slice(0, 200);
 const PER_MEMBER = 15, PER_DAY = 500; // réponses par 24 h
 
 const SYSTEM = `Tu es ConfiaBot, le robot du chat public de Confia, une application française d'aide entre particuliers (ménage, courses, bricolage, compagnie…).
@@ -42,13 +44,14 @@ async function ask(key: string, history: string, question: string) {
 Deno.serve(async (req) => {
   const { data: cfg } = await admin.from("app_config").select("value").eq("key", "cron_secret").single();
   if (!cfg?.value || req.headers.get("x-cron-secret") !== cfg.value) return new Response("non", { status: 401 });
-  const key = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim();
+  // on ne garde que la clé, même si du texte a été collé autour
+  const key = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").match(/sk-ant-[\w-]+/)?.[0] ?? "";
   const body = await req.json();
 
   // Essai sans rien publier
   if (body.test) {
     if (!key) return json({ ok: false, error: "cle absente" });
-    try { return json({ ok: true, ...(await ask(key, "", String(body.test))) }); } catch (e) { return json({ ok: false, error: String(e) }); }
+    try { return json({ ok: true, ...(await ask(key, "", String(body.test))) }); } catch (e) { return json({ ok: false, error: clean(e) }); }
   }
 
   const { data: m } = await admin.from("chat_messages").select("id, author, body, hidden").eq("id", body.id).single();
@@ -75,6 +78,6 @@ Deno.serve(async (req) => {
   const name = (u: string | null) => u ? names?.find((n) => n.user_id === u)?.pseudo ?? "membre" : "ConfiaBot";
   const history = (prev ?? []).reverse().map((p) => `${name(p.author)} : ${p.body}`).join("\n");
   try { await say((await ask(key, history, `${who?.pseudo ?? "membre"} : ${m.body}`)).text); }
-  catch (e) { console.error(e); await say("je n'arrive pas à répondre pour le moment. Réessayez un peu plus tard."); }
+  catch (e) { console.error(clean(e)); await say("je n'arrive pas à répondre pour le moment. Réessayez un peu plus tard."); }
   return json({ ok: true });
 });
