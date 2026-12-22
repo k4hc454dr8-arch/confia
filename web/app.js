@@ -83,6 +83,43 @@ const nTot = q => qList(q).length;
 // Profil : identité vérifiée 50 % + adresse et justificatif 20 % (= 70 % à la fin de l'inscription) + questionnaire 30 %
 const pct = p => (p?.id_verified ? 50 : 0) + (p?.address_ok || p?._addrPending ? 20 : 0) + Math.round(nAns(p?.quiz) * 30 / nTot(p?.quiz));
 
+// ───────── Présentation rédigée à partir du questionnaire (fiche publique) ─────────
+// Chaque réponse cochée devient un morceau de phrase, sans accord masculin/féminin ; les réponses libres sont reprises telles quelles.
+const bioList = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' et ' + a[a.length - 1];
+const low = s => s.charAt(0).toLowerCase() + s.slice(1);
+const BIO_JOBS = { 'Ménage': 'le ménage', 'Repassage': 'le repassage', 'Repas': 'la préparation des repas', 'Courses': 'les courses', 'Bricolage': 'le bricolage', 'Peinture': 'la peinture', 'Montage de meubles': 'le montage de meubles', 'Déménagement': 'les déménagements', 'Jardinage': 'le jardinage', 'Compagnie': 'la compagnie', 'Sorties / balades': 'les sorties et balades', 'Accompagnement aux rendez-vous': "l'accompagnement aux rendez-vous", "Garde d'animaux": "la garde d'animaux", 'Informatique': "l'informatique", 'Papiers / démarches': 'les papiers et démarches', 'Cours / soutien scolaire': 'le soutien scolaire' };
+// clé de question → [début de phrase, { réponse : morceau }]
+const BIO_W = [
+  ['7', '', { 'Bricoleur depuis toujours': 'je bricole depuis toujours', "J'aime rendre service": "j'aime rendre service", 'Sérieux et soigneux': 'je travaille avec sérieux et soin', 'Retraité actif': "je profite d'une retraite active", 'Étudiant motivé': 'je fais des études et je ne manque pas de motivation' }],
+  ['0', 'je peux vous aider pour ', BIO_JOBS],
+  ['1', '', { "Moins d'un an": "j'ai moins d'un an d'expérience", '1 à 3 ans': "j'ai 1 à 3 ans d'expérience", 'Plus de 5 ans': "j'ai plus de 5 ans d'expérience", "C'était mon métier": "c'était mon métier", 'Formation pro': "j'ai suivi une formation professionnelle", 'Pour ma famille et mes proches': "j'aide régulièrement ma famille et mes proches" }],
+  ['2', "j'ai déjà réalisé ", { "Peinture d'un appartement": "la peinture d'un appartement", 'Pose de parquet': 'la pose de parquet', 'Montage de meubles': 'le montage de meubles', "Entretien d'un jardin": "l'entretien d'un jardin", 'Aide à un déménagement': 'un déménagement', 'Petite plomberie': 'de la petite plomberie' }],
+  ['3', 'mes points forts : ', { 'Patient': 'la patience', 'Ponctuel': 'la ponctualité', 'Discret': 'la discrétion', 'Souriant': 'le sourire', "À l'écoute": "l'écoute", "J'explique bien": 'des explications claires' }],
+  ['4', '', { 'Oui, en famille': "j'ai accompagné des personnes âgées ou fragiles en famille", 'Oui, aide à domicile': "j'ai accompagné des personnes âgées ou fragiles comme aide à domicile", 'Bénévolat': "j'ai accompagné des personnes âgées ou fragiles en tant que bénévole", 'Pas encore': "je n'ai pas encore accompagné de personnes âgées ou fragiles" }],
+  ['5', "j'ai ", { 'Perceuse': 'une perceuse', 'Escabeau': 'un escabeau', 'Outils de jardin': 'des outils de jardin', 'Véhicule': 'un véhicule', 'Permis B': 'le permis B', 'Aucun': "je n'ai pas de matériel" }],
+  ['6', 'mes disponibilités : ', { 'Semaine en journée': 'la semaine en journée', 'Soirs': 'le soir', 'Week-ends': 'le week-end', 'Vacances scolaires': 'les vacances scolaires', 'Dépannages urgents': 'les dépannages urgents' }],
+];
+const BIO_R = [
+  ['r5', '', { 'Famille avec enfants': 'nous sommes une famille avec enfants', 'Personne âgée': "je suis une personne âgée", 'Actif pressé': "j'ai un emploi du temps chargé", 'Personne à mobilité réduite': 'je suis une personne à mobilité réduite', 'Propriétaire': 'je suis propriétaire' }],
+  ['r0', "je cherche de l'aide pour ", BIO_JOBS],
+  ['r1', "j'en ai besoin ", { 'Une seule fois': 'une seule fois', 'Chaque semaine': 'chaque semaine', 'Chaque mois': 'chaque mois', 'Selon les besoins': 'selon les moments' }],
+  ['r2', 'mon logement : ', { 'Appartement': 'un appartement', 'Maison': 'une maison', 'Avec jardin': 'un jardin', 'Étage sans ascenseur': 'un étage sans ascenseur', 'Stationnement facile': 'un stationnement facile', 'Stationnement difficile': 'un stationnement difficile' }],
+  ['r3', 'chez moi, il y a ', { 'Chien': 'un chien', 'Chat': 'un chat', 'Autre animal': 'un autre animal', 'Aucun': "je n'ai pas d'animaux" }],
+  ['r4', 'ce qui compte le plus pour moi : ', { 'Ponctualité': 'la ponctualité', 'Discrétion': 'la discrétion', 'Travail soigné': 'le travail soigné', 'Bon contact': 'le bon contact', 'Rapidité': 'la rapidité', 'Patience': 'la patience' }],
+];
+const phrase = s => { s = s.trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?…]$/.test(s) ? '' : '.') : ''; };
+const bioText = (quiz, plan) => plan.map(([key, start, map]) => {
+  const a = (quiz || {})[key] || {}, free = phrase(a.t || '');
+  let c = a.c || [];
+  if (c.length > 1) c = c.filter(x => x !== 'Aucun' && x !== 'Pas encore');
+  // « Aucun » est déjà une phrase complète
+  const s = !c.length ? '' : c[0] === 'Aucun' ? map['Aucun'] : key === '4' && c.length > 1
+    ? "j'ai accompagné des personnes âgées ou fragiles " + bioList(c.map(x => (map[x] || low(x)).replace("j'ai accompagné des personnes âgées ou fragiles ", '')))
+    : start + bioList(c.map(x => map[x] || low(x)));
+  return [phrase(s), free].filter(Boolean).join(' ');
+}).filter(Boolean).join(' ');
+const bio = quiz => [bioText(quiz, BIO_W), bioText(quiz, BIO_R)].filter(Boolean).map(t => `<p style="margin:8px 0 0;line-height:1.6;overflow-wrap:anywhere">${esc(t)}</p>`).join('');
+
 // ───────── État ─────────
 const S = { session: null, me: null, priv: null, filter: 'all', sheet: null };
 const isVerified = () => !!(S.session && S.priv?.phone && S.priv?.birthdate && S.priv?.postal_address && ['pending','ok'].includes(S.priv?.address_status) && !S.me?.excluded && S.me?.id_verified);
@@ -671,13 +708,11 @@ const A = {
     const p = FICHES[+x]; if (!p) return;
     const { data: revs } = p.id ? await sb.from('reviews').select('stars, comment, created_at, a:profiles!reviews_author_fkey(first_name,last_initial)').eq('target', p.id).order('created_at', { ascending: false }).limit(10) : { data: [] };
     const avis = (revs || []).map(r => `<div class="qq"><b>${'★'.repeat(r.stars)}${'☆'.repeat(5 - r.stars)}</b> <span class="tiny">${nm(r.a)} · ${new Date(r.created_at).toLocaleDateString('fr-FR')}</span>${r.comment ? `<p class="tiny" style="margin:4px 0 0">« ${esc(r.comment)} »</p>` : ''}</div>`).join('');
-    const rows = [...QUIZ_R.map(([t], i) => ['r' + i, t]), ...QUIZ.map(([t], i) => [String(i), t])].map(([key, t]) => { const a = (p.quiz || {})[key] || {}; const v = [...(a.c || []), (a.t || '').trim()].filter(Boolean);
-      return v.length ? `<div class="qq"><b>${esc(t)}</b><p class="tiny" style="margin:4px 0 0">${v.map(esc).join(' · ')}</p></div>` : ''; }).join('');
     sheet(`<div class="who">${av(p, 'av-xl')}<div><h3 style="margin:0">${nm(p)}</h3>
       <span class="tiny"><b>${starTxt(p)}</b> · ${p.missions_done || 0} missions · profil ${pct(p)} %</span>
       <span class="tiny" style="display:block">${p.id_verified ? "✓ Identité vérifiée" : ''}${p.address_ok ? ' · ✓ Domicile vérifié' : ''}</span></div></div>
-      <h3 style="margin-top:16px">Avis</h3>${avis || '<p class="tiny">Pas encore d\'avis.</p>'}
-      <h3 style="margin-top:16px">Questionnaire</h3>${rows || '<p class="tiny">Pas encore rempli.</p>'}`);
+      <h3 style="margin-top:16px">Présentation</h3>${bio(p.quiz) || '<p class="tiny">Pas encore de présentation.</p>'}
+      <h3 style="margin-top:16px">Avis</h3>${avis || '<p class="tiny">Pas encore d\'avis.</p>'}`);
   },
   toList: () => document.getElementById('missions-liste')?.scrollIntoView({ behavior: 'smooth' }),
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
