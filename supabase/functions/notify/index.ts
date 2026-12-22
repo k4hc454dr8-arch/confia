@@ -1,5 +1,6 @@
-// Emails automatiques (Resend). Appelée par la base de données à chaque événement important.
+// Notifications sur le téléphone, et email (Resend) pour les personnes qui ne les ont pas activées. Appelée par la base de données à chaque événement important.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { encrypt, newVapid, vapidHeader } from "./push.ts";
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
@@ -17,8 +18,39 @@ async function firstName(uid: string) {
   return data?.first_name || "";
 }
 
-// Envoi d'un email simple avec un bouton vers l'appli
-async function send(uid: string, subject: string, lines: string[], button = "Ouvrir Confia", hash = "suivi") {
+async function pseudo(uid: string) {
+  const { data } = await admin.from("community_profiles").select("pseudo").eq("user_id", uid).maybeSingle();
+  return data?.pseudo || "Un membre";
+}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Notification sur tous les téléphones de la personne. Renvoie le nombre d'envois réussis.
+async function push(uid: string, title: string, body: string, hash: string, tag = "") {
+  const { data: subs } = await admin.from("push_subs").select("endpoint, p256dh, auth").eq("user_id", uid);
+  if (!subs?.length) return 0;
+  const { data: k } = await admin.from("app_config").select("key, value").in("key", ["vapid_public", "vapid_private"]);
+  const pub = k?.find((x) => x.key === "vapid_public")?.value, priv = k?.find((x) => x.key === "vapid_private")?.value;
+  if (!pub || !priv) return 0;
+  let ok = 0;
+  await Promise.all(subs.map(async (s) => {
+    try {
+      const r = await fetch(s.endpoint, {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+        headers: { Authorization: await vapidHeader(s.endpoint, pub, priv), "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" },
+        body: await encrypt(JSON.stringify({ t: title.slice(0, 110), b: body.slice(0, 220), u: hash, g: tag }), s.p256dh, s.auth),
+      });
+      if (r.ok) ok++; else console.error("push", r.status, (await r.text()).slice(0, 200));
+      if (r.status === 404 || r.status === 410) await admin.from("push_subs").delete().eq("endpoint", s.endpoint);
+      else await admin.from("push_subs").update({ last_status: r.status, last_at: new Date().toISOString() }).eq("endpoint", s.endpoint);
+    } catch (e) { console.error("push", String(e).slice(0, 200)); }
+  }));
+  return ok;
+}
+
+// Prévient une personne : notification sur le téléphone, sinon email (sauf « discret » : notification seulement)
+async function send(uid: string, subject: string, lines: string[], button = "Ouvrir Confia", hash = "suivi", o: { quiet?: boolean; tag?: string } = {}) {
+  const plain = (lines[0] ?? "").replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  if (await push(uid, subject, plain, hash, o.tag) || o.quiet) return;
   const to = await emailOf(uid);
   if (!to) return;
   const name = await firstName(uid);
@@ -47,6 +79,44 @@ Deno.serve(async (req) => {
   const ev = await req.json();
 
   try {
+    // Première installation : la clé privée est créée ici et ne sort jamais du serveur
+    if (ev.type === "push_init") {
+      const { data: has } = await admin.from("app_config").select("key").eq("key", "vapid_private").maybeSingle();
+      if (!has) { const v = await newVapid(); await admin.from("app_config").insert([{ key: "vapid_private", value: v.priv }, { key: "vapid_public", value: v.pub }]); }
+      return json({ ok: true, created: !has });
+    }
+    if (ev.type === "push_test") await push(ev.id, "Les notifications marchent ✓", "Vous serez prévenu ici à chaque étape.", "accueil", "essai");
+
+    // Messages privés entre amis : rien si la personne est déjà en train de lire. Le texte du message n'est jamais affiché.
+    if (ev.type === "dm") {
+      await wait(6000);
+      const { data: m } = await admin.from("dms").select("sender, receiver, read_at").eq("id", ev.id).maybeSingle();
+      if (m && !m.read_at) {
+        const { data: c } = await admin.from("community_profiles").select("handle").eq("user_id", m.sender).single();
+        const { data: b } = await admin.from("blocks").select("blocker").eq("blocker", m.receiver).eq("blocked", m.sender).maybeSingle();
+        const h = String(c?.handle).replace(/-/g, "");
+        if (!b) await send(m.receiver, `Message de ${await pseudo(m.sender)}`, ["Touchez pour lire et répondre."], "Lire", `ami-${h}`, { quiet: true, tag: `dm-${h}` });
+      }
+    }
+    if (ev.type === "friend_ask" || ev.type === "friend_ok") {
+      const from = ev.type === "friend_ask" ? ev.by : ev.to, to = ev.type === "friend_ask" ? ev.to : ev.by;
+      await send(to, ev.type === "friend_ask" ? `${await pseudo(from)} veut vous ajouter en ami` : `${await pseudo(from)} a accepté votre demande`,
+        [ev.type === "friend_ask" ? "Touchez pour accepter ou refuser." : "Vous pouvez maintenant vous écrire."], "Voir", "communaute-amis", { quiet: true });
+    }
+    if (ev.type === "job_started") {
+      const { data: j } = await admin.from("jobs").select("requester, worker, missions(title)").eq("id", ev.id).single();
+      if (j) await send(j.requester, "La mission a commencé", [`${esc(await firstName(j.worker))} vient de commencer « ${esc((j as any).missions.title)} ».`], "Suivre la mission", "suivi", { quiet: true });
+    }
+    if (ev.type === "offer_refused") {
+      const { data: o } = await admin.from("offers").select("worker, status, missions(title)").eq("id", ev.id).single();
+      if (o?.status === "refused") await send(o.worker, "Candidature non retenue", [`Le demandeur a fait un autre choix pour « ${esc((o as any).missions.title)} ». D'autres missions vous attendent.`], "Voir les missions", "missions", { quiet: true });
+    }
+    if (ev.type === "address") {
+      const { data: p } = await admin.from("profiles_private").select("address_status").eq("id", ev.id).single();
+      if (p?.address_status === "ok") await send(ev.id, "Votre domicile est vérifié ✓", ["Votre justificatif de domicile est accepté."], "Voir mon profil", "profil");
+      if (p?.address_status === "rejected") await send(ev.id, "Votre justificatif est refusé", ["Envoyez un nouveau justificatif de domicile pour continuer à utiliser Confia."], "Envoyer un document", "inscription");
+    }
+
     if (ev.type === "offer") {
       const { data: o } = await admin.from("offers").select("*, missions(title, requester, price_cents)").eq("id", ev.id).single();
       if (o?.status === "pending") {
@@ -91,19 +161,23 @@ Deno.serve(async (req) => {
 
     // Mon Confia : l'email ne contient jamais le message, qui est privé
     if (ev.type === "team_new") {
-      const { data: m } = await admin.from("team_msgs").select("member").eq("id", ev.id).single();
-      if (m) {
+      const { data: m } = await admin.from("team_msgs").select("member, mail").eq("id", ev.id).single();
+      await wait(6000);
+      const { data: rd } = await admin.from("team_msgs").select("read_at").eq("id", ev.id).maybeSingle();
+      if (m && rd && !rd.read_at) {
         const { data: th } = await admin.from("team_threads").select("urgent").eq("member", m.member).single();
         const { data: hs } = await admin.from("team_helpers").select("user_id");
         const team = [...new Set([...await admins(), ...(hs ?? []).map((x) => x.user_id as string)])].filter((u) => u !== m.member);
         for (const u of team) await send(u, th?.urgent ? "URGENT : un membre va mal, répondez vite" : "Un membre a écrit à l'équipe Confia", [
           th?.urgent ? "<b>Un message reçu dans Mon Confia semble grave.</b> Les numéros d'urgence lui ont été affichés. Lisez-le dès que possible." : "Une personne attend votre réponse dans Mon Confia.",
-        ], "Lire et répondre", "equipe");
+        ], "Lire et répondre", "equipe", { quiet: !m.mail, tag: `equipe-${String(m.member).slice(0, 8)}` });
       }
     }
     if (ev.type === "team_reply") {
-      const { data: m } = await admin.from("team_msgs").select("member").eq("id", ev.id).single();
-      if (m) await send(m.member, "L'équipe Confia vous a répondu", ["Une personne de l'équipe a répondu à votre message. Sa réponse vous attend dans Mon Confia."], "Lire la réponse", "mon");
+      const { data: m } = await admin.from("team_msgs").select("member, mail").eq("id", ev.id).single();
+      await wait(6000);
+      const { data: rd } = await admin.from("team_msgs").select("read_at").eq("id", ev.id).maybeSingle();
+      if (m && rd && !rd.read_at) await send(m.member, "L'équipe Confia vous a répondu", ["Une personne de l'équipe a répondu à votre message. Sa réponse vous attend dans Mon Confia."], "Lire la réponse", "mon", { quiet: !m.mail, tag: "mon" });
     }
 
     if (ev.type === "dispute") {
@@ -129,7 +203,7 @@ Deno.serve(async (req) => {
         case "awaiting_payment":
           await send(j.worker, `Votre candidature est acceptée : « ${j.missions.title} »`, [
             `Bonne nouvelle : votre candidature pour « ${t} » a été acceptée.`,
-            "Le demandeur doit maintenant payer dans l'appli. <b>Ne vous déplacez pas avant le paiement</b> : vous recevrez un email dès qu'il sera fait.",
+            "Le demandeur doit maintenant payer dans l'appli. <b>Ne vous déplacez pas avant le paiement</b> : vous serez prévenu dès qu'il sera fait.",
           ]);
           break;
         case "paid":
@@ -155,6 +229,7 @@ Deno.serve(async (req) => {
             `La mission « ${t} » est validée. <b>${net}</b> ont été ajoutés à votre porte-monnaie Confia.`,
             "Ouvrez votre porte-monnaie pour les envoyer sur votre compte bancaire. Pensez aussi à noter le demandeur dans l'appli.",
           ], "Ouvrir mon porte-monnaie", "argent");
+          await send(j.requester, "Mission validée ✓", [`« ${t} » est terminée et payée. Pensez à noter l'intervenant.`], "Noter", "suivi", { quiet: true });
           break;
         case "refunded": case "split":
           for (const u of [j.requester, j.worker]) await send(u, `Décision sur le litige : « ${j.missions.title} »`, [

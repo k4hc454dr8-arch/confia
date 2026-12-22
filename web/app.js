@@ -195,6 +195,7 @@ V.accueil = async () => {
   const waiting = await pendingAnswers();
   const news = S.com?.joined ? (await sb.rpc('community_badge')).data || 0 : 0;
   const tm = await loadTeam();
+  const ps = await pushState();
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
     ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'M12 5v14M5 12h14'],
@@ -207,6 +208,7 @@ V.accueil = async () => {
   return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
+  ${ps === 'oui' || ps === 'impossible' ? '' : '<a class="alert" href="#notifs"><b>🔔 Activer les notifications</b><span>Soyez prévenu sur ce téléphone à chaque étape. →</span></a>'}
   ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
   ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
   <div class="points"><a href="#score"><span class="st">⭐</span><span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
@@ -519,6 +521,37 @@ V.pseudo = async () => {
   <div id="ec" class="err"></div><button class="btn big-go" data-a="saveCom">Enregistrer</button>${S.com ? '' : '<a class="btn alt" href="#accueil">Plus tard</a>'}`;
 };
 
+// ───────── Notifications sur le téléphone ─────────
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isApp = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const pushSub = async () => (await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription()) || null;
+async function pushState() {
+  if (isIOS && !isApp()) return 'installer';
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'impossible';
+  if (Notification.permission === 'denied') return 'refuse';
+  return Notification.permission === 'granted' && await pushSub().catch(() => null) ? 'oui' : 'non';
+}
+const pushKeep = async sub => { const k = sub.toJSON(); await rpc('push_save', { p_endpoint: k.endpoint, p_p256dh: k.keys.p256dh, p_auth: k.keys.auth }); };
+// À chaque ouverture : ce téléphone reste relié au bon compte
+async function pushSync() { try { if (S.session && await pushState() === 'oui') { navigator.serviceWorker.register('sw.js'); await pushKeep(await pushSub()); } } catch (e) { console.warn(e); } }
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && /^#[\w-]+$/.test(e.data.go)) { if (location.hash === e.data.go) render(); else location.hash = e.data.go; } });
+V.notifs = async () => {
+  if (!S.session) return need('recevoir des notifications');
+  const st = await pushState();
+  if (st === 'non') S.pkey = await rpc('push_key');
+  const box = {
+    installer: `<p>Sur iPhone, il faut d'abord ajouter Confia à votre écran d'accueil. C'est une règle d'Apple.</p>
+      <ol class="steps"><li>Touchez le bouton <b>Partager</b> de votre navigateur (le carré avec une flèche ↑, parfois caché derrière <b>•••</b>).</li><li>Descendez et touchez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li><li>Fermez cette page et ouvrez Confia avec sa <b>nouvelle icône</b>.</li><li>Connectez-vous, puis touchez <b>🔔 Activer les notifications</b> sur l'accueil.</li></ol>
+      <p class="tiny">La connexion se fait avec votre email et votre mot de passe. ${hasPw() ? '' : '<a href="#motdepasse">Créez d\'abord votre mot de passe</a>, sinon vous ne pourrez pas vous connecter dans l\'icône.'}</p>`,
+    impossible: `<p>Ce navigateur ne sait pas recevoir de notifications. ${isIOS ? 'Mettez votre iPhone à jour (iOS 16.4 ou plus récent).' : 'Essayez avec Chrome, à jour.'} En attendant, vous êtes prévenu par email.</p>`,
+    refuse: `<p>Les notifications sont bloquées sur ce téléphone.</p><p>${isIOS ? 'Ouvrez <b>Réglages → Notifications → Confia</b>, puis activez <b>Autoriser les notifications</b>.' : 'Touchez le cadenas à côté de l\'adresse du site, puis <b>Autorisations → Notifications → Autoriser</b>.'}</p>`,
+    non: `<p>Soyez prévenu tout de suite sur ce téléphone, au lieu de recevoir des emails.</p><button class="btn big-go" data-a="notifOn">🔔 Activer les notifications</button><p class="tiny">Votre téléphone va vous demander l'autorisation : touchez <b>Autoriser</b>.</p>`,
+    oui: `<p><b style="color:#1f8a55">✓ Activées sur ce téléphone.</b></p><button class="btn" data-a="notifTest">Envoyer un essai</button><button class="btn alt" data-a="notifOff">Désactiver sur ce téléphone</button>`,
+  }[st];
+  return `<a class="back" href="#accueil">← Accueil</a><h2>Notifications</h2><div class="card">${box}</div>
+  <div class="card"><h3>Vous serez prévenu pour</h3><p>Une candidature reçue, acceptée ou non retenue · un paiement · une mission commencée, terminée, validée ou annulée · un problème signalé · un message d'un ami ou de l'équipe Confia · une demande d'ami · la vérification de votre compte.</p></div>`;
+};
+
 // ───────── Communauté : chat public, amis, messages privés ─────────
 const rpc = async (n, a) => { const { data, error } = await sb.rpc(n, a); if (error) throw new Error(error.code === 'P0001' ? error.message : 'Connexion difficile, veuillez réessayer.'); return data; };
 const avCache = new Map();
@@ -539,7 +572,7 @@ async function chatLoop(kind, h, first) {
   if (first || !document.hidden) try {
     const d = kind === 'mon' ? await rpc('team_read') : kind === 'eq' ? await rpc('team_thread', { p_h: h }) : kind === 'dm' ? await rpc('dm_read', { p_h: h }) : await rpc('chat_read'), list = d.list || d, el = $('#chat');
     if (!here() || !el) return;
-    S.msgs = list; const html = kind === 'mon' ? list.map(m => teamRow(m, true)).join('') + (list.length && list.filter(m => m.kind !== 'auto').at(-1)?.kind === 'membre' ? '<p class="tiny" style="text-align:center;margin:14px 0">✓ Bien reçu. Une personne de l\'équipe vous répondra ici. Vous recevrez un email.</p>' : '')
+    S.msgs = list; const html = kind === 'mon' ? list.map(m => teamRow(m, true)).join('') + (list.length && list.filter(m => m.kind !== 'auto').at(-1)?.kind === 'membre' ? '<p class="tiny" style="text-align:center;margin:14px 0">✓ Bien reçu. Une personne de l\'équipe vous répondra ici. Vous serez prévenu.</p>' : '')
       : kind === 'eq' ? list.map(m => teamRow(m, false)).join('')
       : list.map(chatRow).join('') || '<p class="mut" style="text-align:center;padding:30px 0">Dites bonjour 👋</p>';
     if (html !== el._h) { const low = first || innerHeight + scrollY > document.documentElement.scrollHeight - 160; el._h = html; el.innerHTML = html; if (low) scrollTo(0, document.documentElement.scrollHeight); }
@@ -656,6 +689,7 @@ V.profil = async () => {
   <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
   <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#argent">Mon porte-monnaie</a>
   <a class="btn alt" href="#pseudo">${S.com ? 'Mon pseudo et mon avatar' : 'Choisir mon pseudo'}</a>
+  <a class="btn alt" href="#notifs">🔔 Notifications</a>
   <a class="btn alt" href="#aide">Comment ça marche</a>
   ${S.team?.team || S.me?.is_admin ? '<a class="btn alt" href="#equipe">✨ Messages reçus</a>' : ''}
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
@@ -1219,7 +1253,19 @@ const A = {
     S.priv.location_consent_at = null; toast('Accord retiré : vous ne pouvez plus proposer vos services.'); render();
   },
   async connect() { const { url } = await fn('connect-onboard'); location.href = url; },
-  async logout() { await sb.auth.signOut(); location.hash = '#accueil'; await reload(); },
+  async notifOn() {
+    const p = await Notification.requestPermission();
+    if (p === 'granted') {
+      await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready;
+      if (!S.pkey) throw new Error('Connexion difficile, veuillez réessayer.');
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: S.pkey });
+      await pushKeep(sub); await rpc('push_test'); toast('✓ Notifications activées. Un essai arrive.', 5000);
+    }
+    await render();
+  },
+  async notifTest() { await rpc('push_test'); toast('Essai envoyé : il arrive dans quelques secondes.', 5000); },
+  async notifOff() { const s = await pushSub(); if (s) { await rpc('push_drop', { p_endpoint: s.endpoint }); await s.unsubscribe(); } toast('Notifications désactivées sur ce téléphone'); await render(); },
+  async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut(); location.hash = '#accueil'; await reload(); },
 
   qc(x, e, k, btn) {
     const q = S.me.quiz = S.me.quiz || {}; const a = q[x] = q[x] || { c: [], t: '' }; const c = (String(x).startsWith('r') ? QUIZ_R[+x.slice(1)] : QUIZ[+x])[1][k];
@@ -1567,12 +1613,12 @@ document.addEventListener('change', async e => {
   if (e.target.dataset.pseudo) { const v = val('ps'); if (v.length < 3) return; const { data } = await sb.rpc('pseudo_free', { p: v }); if ($('#psok') && val('ps') === v) $('#psok').innerHTML = data ? '<b style="color:#1f8a55">✓ Ce pseudo est libre</b>' : '<b style="color:var(--red)">Ce pseudo n\'est pas disponible</b>'; return; }
  if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
 addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); clearTimeout(chatTimer); render(true); });
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (!afterLink()) render(); }), 0); });
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) { regSet(null); pushSync(); } if (!afterLink()) render(); }), 0); });
 
 (async () => {
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
   await loadMe();
-  if (S.session) regSet(null);
+  if (S.session) { regSet(null); pushSync(); }
   if (afterLink()) return;
   if (location.hash === '#inscription-retour') { location.hash = '#inscription'; if (!S.session) { regFinish(8); return; } }
   if (!S.session && regGet()?.state === 'identity' && location.hash === '#inscription') { regFinish(1); return; }
