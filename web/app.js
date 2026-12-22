@@ -14,16 +14,22 @@ const net = c => c - Math.round(c * COM / 100);
 // L'inverse : prix à demander au demandeur pour que l'intervenant reçoive exactement n
 const gross = n => { let g = Math.round(n * 100 / (100 - COM)); while (net(g) < n) g++; while (net(g) > n) g--; return g; };
 // Types de missions, regroupés. photo = validation par photos avant/après, sinon par code.
+// [nom, sous-catégories, dessin de l'icône]. Une clé ajoutée ici doit aussi l'être dans la base (missions_category_check, photo_category).
 const GROUPS = [
-  ['Maison', [['menage','Ménage'], ['repassage','Repassage / linge'], ['repas','Préparation de repas'], ['courses','Courses / livraison']]],
-  ['Travaux', [['bricolage','Petit bricolage'], ['peinture','Peinture'], ['montage','Montage de meubles'], ['demenagement','Aide au déménagement'], ['jardin','Jardinage']]],
-  ['Compagnie', [['compagnie','Compagnie / discussion'], ['sortie','Sortie / balade'], ['rdv','Accompagnement à un rendez-vous'], ['animaux','Animaux (garde, promenade)']]],
-  ['Aide pratique', [['info','Informatique / téléphone'], ['administratif','Papiers / démarches'], ['cours','Cours / soutien scolaire']]],
-  ['Autre', [['autre','Autre besoin']]],
+  ['Maison', [['menage','Ménage'], ['grand_menage','Grand ménage / fin de chantier'], ['vitres','Vitres'], ['repassage','Repassage / linge'], ['repas','Préparation de repas'], ['courses','Courses'], ['rangement','Rangement et tri'], ['absence','Plantes et courrier pendant une absence']], 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
+  ['Travaux', [['bricolage','Petit bricolage'], ['peinture','Peinture'], ['montage','Montage de meubles'], ['pose','Étagères, rideaux, cadres'], ['reparation','Petites réparations']], 'M14.5 6.5a4 4 0 0 1 5-5l-2.8 2.8 3 3L22.5 4.500a4 4 0 0 1-5 5L8 19a2.100 2.100 0 0 1-3-3z'],
+  ['Jardin et extérieur', [['jardin','Jardinage'], ['tonte','Tonte'], ['haies','Taille de haies'], ['feuilles','Ramassage de feuilles'], ['terrasse','Nettoyage de terrasse'], ['lavage_auto','Lavage de voiture']], 'M12 21v-9M12 12c0-4-3-6-8-6 0 4 3 6 8 6zM12 14c0-4 3-6 8-6 0 4-3 6-8 6z'],
+  ['Déménagement et transport', [['demenagement','Aide au déménagement'], ['porter','Porter un meuble lourd'], ['livraison','Livraison d\'un objet'], ['dechetterie','Aller à la déchetterie']], 'M2 6h12v11H2zM14 10h4l4 4v3h-8M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'],
+  ['Accompagnement', [['compagnie','Tenir compagnie'], ['rdv','Aller à un rendez-vous'], ['sortie','Balade / sortie'], ['lecture','Lecture et jeux'], ['visite','Visite régulière']], 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.5-3.500 3-5 6.500-5s6 1.500 6.500 5M16 4.500a3.500 3.500 0 0 1 0 6M18 15.500c2 .6 3.200 2 3.500 4.500'],
+  ['Animaux', [['chien','Promenade de chien'], ['garde_animaux','Garde à domicile'], ['nourrir','Visite pour nourrir']], 'M12 12c-3 0-5.500 3-5.500 5.500 0 1.500 1 2.500 2.500 2.500 1.200 0 2-.5 3-.5s1.800.5 3 .5c1.500 0 2.500-1 2.500-2.500C17.500 15 15 12 12 12zM5 10v1M9 5v2M15 5v2M19 10v1'],
+  ['Numérique', [['info','Téléphone et tablette'], ['ordinateur','Ordinateur'], ['internet','Box internet et télé'], ['demarches','Démarches en ligne']], 'M8 2.500h8a1.500 1.500 0 0 1 1.500 1.500v16a1.500 1.500 0 0 1-1.500 1.500H8A1.500 1.500 0 0 1 6.500 20V4A1.500 1.500 0 0 1 8 2.500zM11 18.500h2'],
+  ['Cours et papiers', [['cours','Soutien scolaire'], ['administratif','Papiers et dossiers']], 'M4 5c3-1 6-.5 8 1 2-1.500 5-2 8-1v14c-3-1-6-.5-8 1-2-1.500-5-2-8-1zM12 6v14'],
+  ['Autre besoin', [['autre','Autre besoin']], 'M5 12h.01M12 12h.01M19 12h.01'],
 ];
 const CATS = Object.fromEntries(GROUPS.flatMap(g => g[1]));
-const PHOTO_CATS = ['menage','repassage','bricolage','peinture','montage','demenagement','jardin','travaux'];
-CATS.travaux = 'Travaux';
+Object.assign(CATS, { travaux: 'Travaux', animaux: 'Animaux' }); // anciennes clés
+const OLD = { Travaux: ['travaux'], Animaux: ['animaux'] };
+const PHOTO_CATS = ['menage','repassage','grand_menage','vitres','rangement','absence','travaux','bricolage','peinture','montage','pose','reparation','jardin','tonte','haies','feuilles','terrasse','lavage_auto','demenagement','porter','dechetterie','garde_animaux','nourrir'];
 const byPhoto = c => PHOTO_CATS.includes(c);
 const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
 // Fiche d'une personne (photo, avis, réponses au questionnaire) : visible par ceux qui vont travailler avec elle
@@ -162,7 +168,7 @@ const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez v
   <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a>${S.session ? '' : '<a class="btn alt" href="#connexion">Se connecter</a>'}</div>`;
 
 
-const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
+const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.map(g => [g[0], g[0]])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
   ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
     <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
     <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`).join('')
@@ -190,7 +196,7 @@ V.accueil = async () => {
 V.missions = async () => {
   let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)')
     .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
-  if (S.filter !== 'all') q = q.eq('category', S.filter);
+  const grp = GROUPS.find(g => g[0] === S.filter); if (grp) q = q.in('category', [...grp[1].map(c => c[0]), ...(OLD[grp[0]] || [])]);
   const { data: list = [] } = await q;
   const waiting = await pendingAnswers();
   return S.session ? `<h2>Missions disponibles</h2>${missionList(list)}` : `${`<div class="visit"><span><b>Mode visiteur</b> · Inscrivez-vous pour accéder à toutes les fonctionnalités et réserver le meilleur prestataire près de chez vous.</span><a href="#inscription">S'inscrire</a></div>`}
@@ -425,10 +431,11 @@ V.argent = async () => {
   const PST = { paid: '✓ Envoyé', pending: 'En cours', in_transit: 'En route', failed: 'Échoué, argent rendu', canceled: 'Annulé' };
   return `${back}
   <div class="lock"><span>Votre argent</span><div class="big">${eur(total)}</div></div>
-  ${w.instant >= 40 ? `<button class="btn big-go" data-a="payout" data-x="instant" data-k="${w.instant}">⚡ Virer ${eur(w.instant)} tout de suite</button><p class="tiny">Sur votre compte bancaire, en général en moins de 30 minutes.</p>` : ''}
-  ${w.available >= 100 ? `<button class="btn alt" data-a="payout" data-x="standard" data-k="${w.available}">Virement classique : ${eur(w.available)}</button><p class="tiny">Arrive en quelques jours ouvrés.</p>` : ''}
+  ${w.instant >= 40 ? `<button class="btn big-go" data-a="payout" data-x="instant" data-k="${w.instant}-${w.instant_fee || 0}">⚡ Virer ${eur(w.instant)} tout de suite</button><p class="tiny">Sur votre compte bancaire, en général en moins de 30 minutes.${w.instant_fee ? ` <b>Frais : ${eur(w.instant_fee)}</b>, déjà retirés de ce montant.` : ''}</p>` : ''}
+  ${w.available >= 100 ? `<button class="btn alt" data-a="payout" data-x="standard" data-k="${w.available}">Virement classique : ${eur(w.available)}</button><p class="tiny"><b>Gratuit.</b> Arrive en quelques jours ouvrés.</p>` : ''}
   ${!total ? '<p class="mut">Rien pour le moment. L\'argent de vos missions validées arrivera ici.</p>'
     : w.instant < 40 && w.available < 100 ? `<div class="card"><b>Paiement en cours de traitement</b><p class="tiny">${w.next ? `Vous pourrez virer cet argent à partir du ${day(w.next)}.` : 'Vous pourrez bientôt virer cet argent.'} C'est le temps que le paiement par carte du demandeur soit encaissé.</p></div>`
+    : w.available < 100 && w.instant_fee ? `<p class="tiny">Virement classique gratuit${w.next ? ` à partir du ${day(w.next)}` : ' bientôt disponible'}.</p>`
     : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
   ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
   <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Virez-le dans les 90 jours. <a href="#versements">Changer de compte bancaire</a></p>`;
@@ -437,7 +444,7 @@ V.argent = async () => {
 V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>Comment ça marche</h2>
   <div class="card"><h3>Prix et commission</h3><p>Le demandeur fixe le prix de la mission. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste.</p>
   <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
-  <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire.</p></div>
+  <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire : virement classique gratuit, ou virement instantané avec 1 % de frais, affichés avant de valider.</p></div>
   <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
   <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune, le compte est exclu.</p></div>`;
 
@@ -496,6 +503,28 @@ const EX = {
   info: ['Aide pour mon téléphone', 'Ex. installer une application et transférer mes photos.'],
   administratif: ['Remplir un dossier', 'Ex. m\'aider à remplir un formulaire et à classer mes papiers.'],
   cours: ['Cours de maths niveau collège', 'Ex. une heure sur les fractions, à domicile.'],
+  grand_menage: ['Grand ménage avant un état des lieux', 'Ex. appartement vide de 45 m², cuisine et salle de bain à fond.'],
+  vitres: ['Nettoyer mes vitres', 'Ex. 6 fenêtres au 1er étage, intérieur et extérieur.'],
+  rangement: ['Trier et ranger le garage', 'Ex. garage de 15 m², trier, ranger, mettre en sac.'],
+  absence: ['Arroser mes plantes', 'Ex. passer deux fois, arroser 10 plantes et relever le courrier.'],
+  pose: ['Poser une tringle à rideaux', 'Ex. deux tringles, murs en béton. Matériel de fixation fourni.'],
+  reparation: ['Réparer une porte qui frotte', 'Ex. porte de chambre à raboter ou à régler.'],
+  tonte: ['Tondre la pelouse', 'Ex. 200 m², tondeuse sur place, déchets à mettre en sac.'],
+  haies: ['Tailler une haie', 'Ex. 10 m de long, 1,80 m de haut. Taille-haie à apporter.'],
+  feuilles: ['Ramasser les feuilles', 'Ex. jardin de 100 m², sacs fournis.'],
+  terrasse: ['Nettoyer ma terrasse', 'Ex. 20 m² de dalles, nettoyeur haute pression sur place.'],
+  lavage_auto: ['Laver ma voiture', 'Ex. intérieur et extérieur, eau et prise sur place.'],
+  porter: ['Porter un canapé', 'Ex. du rez-de-chaussée au 2e étage, escalier large, à deux.'],
+  livraison: ['Récupérer un petit meuble', 'Ex. table de nuit à récupérer à 5 km et à me déposer.'],
+  dechetterie: ['Emmener des encombrants', 'Ex. un matelas et quatre cartons, déchetterie à 3 km.'],
+  lecture: ['Lire et jouer', 'Ex. une heure de lecture et de jeux de société avec mon père.'],
+  visite: ['Passer voir ma grand-mère', 'Ex. une visite de 30 minutes pour discuter et voir si tout va bien.'],
+  chien: ['Promener mon chien', 'Ex. petit chien calme, 45 minutes dans le quartier.'],
+  garde_animaux: ['Garder mon chat', 'Ex. rester l\'après-midi avec un chat calme.'],
+  nourrir: ['Nourrir mon chat', 'Ex. croquettes, eau et litière. Clés remises avant.'],
+  ordinateur: ['Mon ordinateur est lent', 'Ex. nettoyer, mettre à jour et sauvegarder mes photos.'],
+  internet: ['Installer ma box', 'Ex. brancher la box et la télé, connecter deux téléphones.'],
+  demarches: ['Aide pour une démarche en ligne', 'Ex. créer un compte et remplir un formulaire avec moi.'],
   autre: ['Votre besoin en quelques mots', 'Ce qu\'il faut faire, le matériel fourni, l\'accès…'],
 };
 V.publier = async () => {
@@ -504,7 +533,8 @@ V.publier = async () => {
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
   <label>1. Quel type d'aide ?</label>
-  <div class="choix" id="pg">${GROUPS.map(([g], i) => `<button data-a="pickGroup" data-x="${i}">${g}</button>`).join('')}</div>
+  <div class="choix ic" id="pg">${GROUPS.map(([g, , d], i) => `<button data-a="pickGroup" data-x="${i}">${ico(d)}<span>${g}</span></button>`).join('')}</div>
+  <p class="tiny">Non proposés sur Confia : soins, garde d'enfants, transport de personnes, travaux de gaz ou d'électricité, et toute prestation à caractère sexuel.</p>
   <div id="psub"></div><input type="hidden" id="pc">
   <div id="prest" hidden>
   <p class="card" id="pval" style="font-size:14px"></p>
@@ -1059,7 +1089,10 @@ const A = {
     wantSet(null); sheet(''); toast(`✓ Proposition envoyée : vous recevrez ${eur(n)} si elle est acceptée.`, 5000); render();
   },
   payout(x, e, k) {
-    sheet(`<h3>Virer ${eur(+k)} ?</h3><p>L'argent part sur votre compte bancaire${x === 'instant' ? ', en général en moins de 30 minutes' : ' et arrive en quelques jours ouvrés'}.</p><button class="btn big-go" data-a="payoutGo" data-x="${x}">Oui, virer</button>`);
+    const [n, fee] = String(k).split('-').map(Number);
+    sheet(`<h3>Virer ${eur(n)} ?</h3>
+    ${fee ? `<div class="info"><div><span>Pris dans votre porte-monnaie</span><b>${eur(n + fee)}</b></div><div><span>Frais de virement instantané</span><b>− ${eur(fee)}</b></div><div><span>Vous recevez</span><b>${eur(n)}</b></div></div>` : ''}
+    <p>L'argent part sur votre compte bancaire${x === 'instant' ? ', en général en moins de 30 minutes' : ' et arrive en quelques jours ouvrés. C\'est gratuit'}.</p><button class="btn big-go" data-a="payoutGo" data-x="${x}">Oui, virer</button>`);
   },
   async payoutGo(x) {
     let r; try { r = await fn('wallet', { action: 'payout', method: x }); } finally { sheet(''); }

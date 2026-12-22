@@ -33,7 +33,10 @@ async function balance(account: string) {
   // net_available ne liste que les comptes bancaires qui acceptent l'instantané
   const nets = (b.instant_available ?? []).filter((x: any) => x.currency === "eur").flatMap((x: any) => x.net_available ?? []);
   const best = nets.sort((x: any, y: any) => y.amount - x.amount)[0];
-  return { available: euros(b.available), pending: euros(b.pending), instant: Math.min(best?.amount ?? 0, 999900), destination: best?.destination as string | undefined };
+  const instant = Math.min(best?.amount ?? 0, 999900), brut = euros(b.instant_available);
+  // Frais réglés dans Stripe (Connect → tarification des virements instantanés) : Stripe les retire lui-même du virement
+  const instant_fee = best?.amount ? Math.round(instant * Math.max(0, brut - best.amount) / best.amount) : 0;
+  return { available: euros(b.available), pending: euros(b.pending), instant, instant_fee, destination: best?.destination as string | undefined };
 }
 
 Deno.serve(async (req) => {
@@ -79,7 +82,7 @@ Deno.serve(async (req) => {
     ]);
     const next = (pend.data ?? []).filter((t: any) => t.status === "pending" && t.net > 0).map((t: any) => t.available_on).sort()[0] ?? null;
     return json({
-      available: b.available, pending: b.pending, instant: b.instant, next, manual,
+      available: b.available, pending: b.pending, instant: b.instant, instant_fee: b.instant_fee, next, manual,
       payouts: (payouts.data ?? []).map((p: any) => ({ amount: p.amount, status: p.status, method: p.method, created: p.created, arrival: p.arrival_date })),
     });
   } catch (e) {
