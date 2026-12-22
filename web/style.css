@@ -55,7 +55,7 @@ h3{font-size:19px}
 .m .t{flex:1}
 .m h3{font-size:17px;margin:2px 0 4px}
 .m .p{font:700 22px 'Space Grotesk',sans-serif;white-space:nowrap}
-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,100%);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(520px,100%);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--bg);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:6}
 nav a{min-height:56px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:12px;font-weight:600;color:var(--mut);text-decoration:none}
 nav a.on{color:var(--ink)}
 nav a.on svg{background:var(--mint);stroke:#0b0b0b}
@@ -125,3 +125,17 @@ img.av{object-fit:cover;padding:0}
 .tl>span{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line);margin-top:3px}
 .tl.on{color:var(--ink)}.tl.on>span{background:#1f8a55;border-color:#1f8a55}
 .tl b{display:block;font-size:15px}
+
+#hdr{display:flex;gap:8px;flex:none}
+.sm.line{background:transparent;border:1.5px solid var(--ink);color:var(--ink)}
+@media (max-width:379px){.sm{padding:0 9px;font-size:13px}.logo{font-size:19px}}
+.pw{position:relative}
+.pw input{padding-right:84px}
+.eye{position:absolute;right:6px;top:5px;min-height:40px;padding:0 12px;border:0;background:transparent;font-weight:600;font-size:14px;cursor:pointer}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.tile{display:flex;flex-direction:column;gap:2px;min-height:140px;padding:16px;border-radius:18px;background:var(--card);text-decoration:none}
+.tile svg{width:46px;height:46px;padding:10px;margin-bottom:auto;border-radius:14px;background:var(--mint);fill:none;stroke:#0b0b0b;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tile b{margin-top:12px;font-size:16px;line-height:1.25}
+.tile span{color:var(--mut);font-size:13px;line-height:1.3}
+.tile.main{background:var(--mint);color:#0b0b0b}
+.tile.main svg{background:#fff}.tile.main span{color:#24483a}

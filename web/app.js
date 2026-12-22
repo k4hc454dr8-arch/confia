@@ -1,6 +1,7 @@
 // Confia — application web (fonctionne sur iPhone et Android, installable sur l'écran d'accueil)
 {
 const cfg = window.CONFIA || {};
+let viaLink = /access_token/.test(location.hash); // arrivée par le lien reçu par email
 const sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
 
 // ───────── Outils ─────────
@@ -158,8 +159,33 @@ async function pendingAnswers() {
 
 const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez votre vérification' : 'Inscription obligatoire'}</h3>
   <p class="mut">Vous pouvez tout regarder en visiteur. Pour ${what}, votre identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
-  <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a></div>`;
+  <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a>${S.session ? '' : '<a class="btn alt" href="#connexion">Se connecter</a>'}</div>`;
 
+
+const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
+  ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
+    <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
+    <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`).join('')
+    || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
+
+// Accueil d'une personne connectée : de grosses icônes, une action par case
+const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+V.accueil = async () => {
+  if (!S.session) return V.missions();
+  const waiting = await pendingAnswers();
+  const tiles = [
+    ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'M12 5v14M5 12h14'],
+    ['missions', 'Trouver une mission', 'Gagner de l\'argent', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'],
+    ['suivi', 'Mes missions', 'En cours et terminées', 'M8 6h12M8 12h12M8 18h12M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2'],
+    ['argent', 'Mon porte-monnaie', 'Mon argent, mes virements', 'M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11M16 13.5h.01'],
+    ['profil', 'Mon profil', `Complété à ${pct(S.me)} %`, 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6'],
+    ['aide', 'Comment ça marche', 'Prix, règles, annulation', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01'],
+  ];
+  return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
+  ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
+  ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
+  <div class="tiles">${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
+};
 
 V.missions = async () => {
   let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)')
@@ -167,7 +193,7 @@ V.missions = async () => {
   if (S.filter !== 'all') q = q.eq('category', S.filter);
   const { data: list = [] } = await q;
   const waiting = await pendingAnswers();
-  return `${S.session ? '' : `<div class="visit"><span><b>Mode visiteur</b> · Inscrivez-vous pour accéder à toutes les fonctionnalités et réserver le meilleur prestataire près de chez vous.</span><a href="#inscription">S'inscrire</a></div>`}
+  return S.session ? `<h2>Missions disponibles</h2>${missionList(list)}` : `${`<div class="visit"><span><b>Mode visiteur</b> · Inscrivez-vous pour accéder à toutes les fonctionnalités et réserver le meilleur prestataire près de chez vous.</span><a href="#inscription">S'inscrire</a></div>`}
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Confirmez qu'elle a eu lieu, ou signalez un problème. L'argent reste bloqué en attendant. →</span></a>` : ''}
   <section class="hero"><h1>L'aide du quotidien, par des personnes vérifiées près de chez vous.</h1>
   <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
@@ -175,11 +201,7 @@ V.missions = async () => {
   <div class="trust"><div><b>Profils vérifiés</b>Pièce d'identité, selfie et domicile contrôlés</div><div><b>Vous payez après</b>L'argent reste bloqué jusqu'à votre accord</div><div><b>Jamais seul</b>Un souci ? On tranche avec photos, code et GPS</div></div>
   <p class="pro">Vous avez du temps libre ? Rendez service près de chez vous, <b>contre rémunération</b>. <a href="#inscription">Devenir intervenant →</a></p></section>
   <span id="missions-liste"></span>
-  <div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
-  ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
-    <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
-    <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`).join('')
-    || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
+  ${missionList(list)}`;
 };
 
 // Candidature sans réponse : message d'attente, relance (2 h après l'envoi, puis une par jour) et retrait
@@ -235,20 +257,44 @@ const REG_KEY = 'confia_inscription';
 const regGet = () => { try { return JSON.parse(localStorage.getItem(REG_KEY) || 'null'); } catch { return null; } };
 const regSet = v => { try { v ? localStorage.setItem(REG_KEY, JSON.stringify(v)) : localStorage.removeItem(REG_KEY); } catch {} };
 const maxBirth = () => new Date(Date.now() - 18 * 365.25 * 864e5).toISOString().slice(0, 10);
+const emailOk = m => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m);
 const steps3 = st => `<div class="steps">${[1,2,3,4].map(i => `<i class="${i <= st ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${st} sur 4 · obligatoire</p>`;
 const mailCodeBox = em => `<div class="card"><b>Email envoyé à ${esc(em)}</b><p class="tiny">Ouvrez-le sur ce téléphone et touchez le lien : vous arrivez sur Confia, connecté. Pensez à regarder dans les spams.</p></div>
     <label for="otp">Ou, si l'email contient un code à 6 chiffres</label><input id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Code (facultatif)">
     <div id="e2" class="err"></div><button class="btn mint" data-a="checkMailCode">Valider le code</button>`;
 
+// Connexion par mot de passe (de vrais formulaires : le téléphone peut proposer d'enregistrer les identifiants)
+const eye = id => `<button type="button" class="eye" data-a="showPw" data-x="${id}">Voir</button>`;
+V.connexion = async () => {
+  if (S.session) return `<h2>Vous êtes connecté ✓</h2><a class="btn" href="#missions">Voir les missions</a><a class="btn alt" href="#profil">Mon profil</a>`;
+  const bad = /error_description/.test(location.hash);
+  return `<h2>Se connecter</h2>
+  ${bad ? '<div class="ask"><b>Ce lien a expiré ou a déjà servi.</b><br>Connectez-vous avec votre mot de passe, ou demandez un nouveau lien.</div>' : ''}
+  <form data-form="login"><label for="em">Adresse email</label><input id="em" name="email" type="email" inputmode="email" autocomplete="username" value="${esc(S.email || '')}">
+  <label for="pw">Mot de passe</label><div class="pw"><input id="pw" name="password" type="password" autocomplete="current-password">${eye('pw')}</div>
+  <div id="e1" class="err"></div><button class="btn big-go" type="submit">Se connecter</button></form>
+  <div class="card"><b>Mot de passe oublié, ou pas encore créé ?</b><p class="tiny">Écrivez votre email ci-dessus, puis touchez ce bouton. Vous recevrez un lien pour vous connecter et choisir un mot de passe.</p>
+  <button class="btn alt" data-a="loginMail">${S.mailSent ? "Renvoyer l'email" : 'Recevoir un lien par email'}</button></div>
+  ${S.mailSent ? mailCodeBox(S.email) : ''}
+  <p style="text-align:center;margin-top:20px">Pas encore de compte ? <a href="#inscription"><b>S'inscrire</b></a></p>`;
+};
+const hasPw = () => !!S.session?.user?.user_metadata?.has_password;
+V.motdepasse = async () => {
+  if (!S.session) return V.connexion();
+  return `<h2>${hasPw() ? 'Changer mon mot de passe' : 'Créez votre mot de passe'}</h2><p>Vous pourrez ensuite vous connecter directement avec votre email et ce mot de passe.</p>
+  <form data-form="setPw"><input name="email" type="email" autocomplete="username" value="${esc(S.session.user.email)}" readonly aria-label="Votre email">
+  <label for="np">Nouveau mot de passe (8 caractères minimum)</label><div class="pw"><input id="np" name="password" type="password" autocomplete="new-password" minlength="8">${eye('np')}</div>
+  <div id="e1" class="err"></div><button class="btn big-go" type="submit">Enregistrer</button></form>
+  <p class="tiny">Quand votre téléphone vous propose d'enregistrer le mot de passe, acceptez : vous n'aurez plus à le taper.</p>
+  <a class="btn alt" href="#accueil">${hasPw() ? 'Garder mon mot de passe actuel' : 'Plus tard'}</a>`;
+};
+// Après une connexion par lien : on propose le mot de passe, ou on finit l'inscription
+const afterLink = () => { if (!viaLink || !S.session) return false; viaLink = false; location.hash = isVerified() ? '#motdepasse' : '#inscription'; return true; };
+
 V.inscription = async () => {
   // ── Visiteur : formulaire -> identité -> email ──
   if (!S.session) {
     const R = regGet();
-    if (S.login) return `<h2>Se connecter</h2><p class="mut">Entrez l'email de votre compte Confia : nous vous envoyons un lien de connexion.</p>
-      <label for="em">Email</label><input id="em" type="email" inputmode="email" autocomplete="email" value="${esc(S.email || '')}">
-      <div id="e1" class="err"></div><button class="btn" data-a="loginMail">${S.mailSent ? "Renvoyer l'email" : 'Recevoir le lien de connexion'}</button>
-      ${S.mailSent ? mailCodeBox(S.email) : ''}
-      <button class="btn alt" data-a="toSignup">Créer un compte</button>`;
     if (R?.state === 'address') return `${steps3(3)}<h2>Votre adresse</h2><p class="mut">Identité vérifiée ✓ Indiquez votre adresse et ajoutez un justificatif de domicile de moins de 3 mois (facture d'énergie, d'internet ou avis d'imposition), au même nom que la pièce. Seule l'équipe Confia peut le voir.</p>
       <label for="pa0">Adresse postale</label><textarea id="pa0" autocomplete="street-address" placeholder="12 rue de la Paix, 69003 Lyon" style="min-height:70px">${esc(S.regAddr || '')}</textarea>
       <label for="dom">Justificatif de domicile (photo ou PDF)</label><input id="dom" type="file" accept="image/*,application/pdf">
@@ -281,7 +327,7 @@ V.inscription = async () => {
     <label class="btn alt" for="regf" style="margin:8px 0 0">${r.photo ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="regf" type="file" accept="image/*" hidden data-regphoto="1"></div></div>
     <div id="e3" class="err"></div><button class="btn" data-a="regStart">Valider et vérifier mon identité</button>
     <p class="tiny">Ensuite : pièce d'identité + selfie (Stripe Identity), votre adresse avec un justificatif, puis l'email de connexion.</p>
-    <button class="btn alt" data-a="toLogin">J'ai déjà un compte</button>`;
+    <a class="btn alt" href="#connexion">J'ai déjà un compte</a>`;
   }
 
   // ── Connecté : compte d'avant la nouvelle inscription, à compléter ──
@@ -373,7 +419,7 @@ V.versements = async () => {
 V.argent = async () => {
   if (!isVerified()) return need('voir votre porte-monnaie');
   const back = `<a class="back" href="#profil">← Profil</a><h2>Mon porte-monnaie</h2>`;
-  if (!S.priv?.payouts_enabled) return `${back}<p>Ajoutez votre compte bancaire pour recevoir l'argent de vos missions.</p><a class="btn big-go" href="#versements">Continuer</a>`;
+  if (!S.priv?.payouts_enabled) return `${back}<div class="lock"><span>Votre argent</span><div class="big">${eur(0)}</div></div><p>L'argent de vos missions arrivera ici. Pour postuler et être payé, ajoutez d'abord votre compte bancaire.</p><a class="btn big-go" href="#versements">Continuer</a>`;
   const w = await fn('wallet'), total = w.available + w.pending;
   const day = t => new Date(t * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   const PST = { paid: '✓ Envoyé', pending: 'En cours', in_transit: 'En route', failed: 'Échoué, argent rendu', canceled: 'Annulé' };
@@ -413,9 +459,10 @@ V.profil = async () => {
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
   <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
-  <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#${S.priv?.payouts_enabled ? 'argent' : 'versements'}">${S.priv?.payouts_enabled ? '👛 Mon porte-monnaie' : 'Recevoir mon argent'}</a>
+  <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#argent">Mon porte-monnaie</a>
   <a class="btn alt" href="#aide">Comment ça marche</a>
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
+  <a class="btn ${hasPw() ? 'alt' : 'mint'}" href="#motdepasse">${hasPw() ? 'Changer mon mot de passe' : '🔑 Créer mon mot de passe'}</a>
   <button class="btn red" data-a="logout">Se déconnecter</button>`;
 };
 
@@ -769,18 +816,19 @@ function sheet(html) {
 
 // ───────── Navigation ─────────
 function route() {
-  const h = /access_token|error_description/.test(location.hash) ? 'inscription' : (location.hash.slice(1) || 'missions');
+  const h = /access_token/.test(location.hash) ? 'inscription' : /error_description/.test(location.hash) ? (regGet() ? 'inscription' : 'connexion') : (location.hash.slice(1) || 'accueil');
   const [name, id] = h.split('-');
   if (h === 'identite') return { name: 'inscription' };
   if (name === 'missions') return { name: 'missions' };
   return { name: V[name] ? name : 'missions', id };
 }
 function navBar(cur) {
-  const it = [['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
-  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', travail:'suivi', encours:'suivi'};
+  const it = [...(S.session ? [['accueil','Accueil','M4 11l8-7 8 7v9h-5v-6H9v6H4z']] : []), ['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
+  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
+  if (!S.session) map.accueil = 'missions';
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
-  $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm" href="#inscription">S'inscrire</a>`;
+  $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm line" href="#connexion">Se connecter</a><a class="sm" href="#inscription">S'inscrire</a>`;
 }
 let rendering = 0;
 async function render(scroll = false) {
@@ -816,8 +864,22 @@ const A = {
   toList: () => document.getElementById('missions-liste')?.scrollIntoView({ behavior: 'smooth' }),
   close: (x, e) => { if (e.target.closest('.sheet') && !e.target.matches('[data-a=close]')) return; sheet(''); },
 
-  toLogin() { S.login = true; S.mailSent = false; render(); },
-  toSignup() { S.login = false; S.mailSent = false; render(); },
+  showPw(x, e, k, btn) { const f = $('#' + x), on = f.type === 'password'; f.type = on ? 'text' : 'password'; btn.textContent = on ? 'Cacher' : 'Voir'; },
+  async login() {
+    S.email = val('em').toLowerCase().replace(/\s/g, '');
+    if (!emailOk(S.email)) return err('e1', 'Adresse email invalide.');
+    if (!$('#pw').value) return err('e1', 'Écrivez votre mot de passe.');
+    const { error } = await sb.auth.signInWithPassword({ email: S.email, password: $('#pw').value });
+    if (error) return err('e1', /invalid/i.test(error.message) ? 'Email ou mot de passe incorrect. Si vous n\'avez pas encore de mot de passe, demandez un lien ci-dessous.' : /rate|limit/i.test(error.message) ? 'Trop d\'essais : attendez quelques minutes.' : 'Connexion impossible, veuillez réessayer.');
+    S.mailSent = false; await loadMe(); toast('✓ Vous êtes connecté'); location.hash = isVerified() ? '#accueil' : '#inscription';
+  },
+  async setPw() {
+    const pw = $('#np').value;
+    if (pw.length < 8) return err('e1', '8 caractères minimum.');
+    const { error } = await sb.auth.updateUser({ password: pw, data: { has_password: true } });
+    if (error) return err('e1', /different/i.test(error.message) ? 'C\'est déjà votre mot de passe actuel. Choisissez-en un autre.' : /weak|leaked|pwned|easy/i.test(error.message) ? 'Mot de passe trop facile à deviner. Choisissez-en un autre.' : /reauth|recent|session/i.test(error.message) ? 'Par sécurité, reconnectez-vous avec un lien par email, puis réessayez.' : 'Enregistrement impossible, veuillez réessayer.');
+    await loadMe(); toast('✓ Mot de passe enregistré', 5000); location.hash = '#accueil';
+  },
   async loginMail() {
     S.email = val('em').toLowerCase().replace(/\s/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(S.email)) return err('e1', 'Adresse email invalide.');
@@ -878,7 +940,7 @@ const A = {
     if (!/^\d{6}$/.test(token)) return err('e2', 'Le code fait 6 chiffres.');
     const { error } = await sb.auth.verifyOtp({ email: S.email || regGet()?.email, token, type: 'email' });
     if (error) return err('e2', 'Code incorrect ou expiré. Utilisez le dernier email reçu.');
-    S.mailSent = false; await reload(); toast('✓ Email confirmé');
+    S.mailSent = false; viaLink = true; await loadMe(); toast('✓ Email confirmé'); if (!afterLink()) render();
   },
   async saveName() {
     const f = val('fn'), l = val('ln'), phone = frPhone(val('tel')), bd = val('bd');
@@ -929,7 +991,7 @@ const A = {
     S.priv.location_consent_at = null; toast('Accord retiré : vous ne pouvez plus proposer vos services.'); render();
   },
   async connect() { const { url } = await fn('connect-onboard'); location.href = url; },
-  async logout() { await sb.auth.signOut(); location.hash = '#missions'; await reload(); },
+  async logout() { await sb.auth.signOut(); location.hash = '#accueil'; await reload(); },
 
   qc(x, e, k, btn) {
     const q = S.me.quiz = S.me.quiz || {}; const a = q[x] = q[x] || { c: [], t: '' }; const c = (String(x).startsWith('r') ? QUIZ_R[+x.slice(1)] : QUIZ[+x])[1][k];
@@ -971,7 +1033,7 @@ const A = {
 
   // Avant de postuler : on dit simplement ce qu'il manque, et on y emmène
   ready(x) {
-    if (!isVerified()) { sheet(`<h3>${S.session ? 'Terminez votre inscription' : 'Créez votre compte'}</h3><p>Pour postuler, votre identité doit être vérifiée.</p><a class="btn big-go" href="#inscription">Continuer</a>`); return false; }
+    if (!isVerified()) { sheet(`<h3>${S.session ? 'Terminez votre inscription' : 'Créez votre compte'}</h3><p>Pour postuler, votre identité doit être vérifiée.</p><a class="btn big-go" href="#inscription">Continuer</a>${S.session ? '' : '<a class="btn alt" href="#connexion">J\'ai déjà un compte</a>'}`); return false; }
     if (!S.priv?.payouts_enabled) { wantSet(x); sheet(`<h3>Ajoutez votre compte bancaire</h3><p>Pour postuler à une mission, il faut d'abord indiquer où recevoir votre argent. <b>Sans cela, vous ne pourrez pas être payé.</b></p><p class="tiny">À faire une seule fois. Vous reviendrez ensuite à cette mission.</p><a class="btn big-go" href="#versements">Continuer</a>`); return false; }
     if (!S.priv?.location_consent_at) { wantSet(x); sheet(consentBox()); return false; }
     return true;
@@ -1198,6 +1260,10 @@ document.addEventListener('click', e => {
   e.preventDefault();
   busy(b.tagName === 'BUTTON' ? b : null, () => f(b.dataset.x, e, b.dataset.k, b));
 });
+document.addEventListener('submit', e => {
+  const f = A[e.target.dataset.form]; if (!f) return;
+  e.preventDefault(); busy(e.target.querySelector('[type=submit]'), f);
+});
 document.addEventListener('input', e => {
   if (e.target.id === 'pp') { const c = Math.round(parseFloat(e.target.value.replace(',', '.')) * 100); $('#pnet').innerHTML = c >= 500 ? `Vous payez <b>${eur(c)}</b>, l'intervenant reçoit <b>${eur(net(c))}</b>.` : ''; return; }
   const q = e.target.dataset.q; if (q === undefined || !S.me) return;
@@ -1205,15 +1271,16 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
 addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); render(true); });
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (!afterLink()) render(); }), 0); });
 
 (async () => {
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
   await loadMe();
   if (S.session) regSet(null);
+  if (afterLink()) return;
   if (location.hash === '#inscription-retour') { location.hash = '#inscription'; if (!S.session) { regFinish(8); return; } }
   if (!S.session && regGet()?.state === 'identity' && location.hash === '#inscription') { regFinish(1); return; }
-  if (!location.hash || location.hash === '#missions') { const lj = await liveJob(); if (lj) location.hash = lj.href; }
+  if (!location.hash || location.hash === '#accueil') { const lj = await liveJob(); if (lj) location.hash = lj.href; }
   await render();
   // retour de la vérification d'identité : on actualise quelques fois le temps que Stripe confirme
   if (location.hash === '#identite-retour') { location.hash = '#inscription'; for (let i = 0; i < 8 && !S.me?.id_verified; i++) { try { await fn('identity-start', { check: true }); } catch {} await reload(); if (S.me?.id_verified) break; await new Promise(r => setTimeout(r, 4000)); } }
