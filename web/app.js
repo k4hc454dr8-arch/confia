@@ -370,11 +370,29 @@ V.versements = async () => {
 };
 
 // Comment ça marche : prix, commission et règles, en clair
+V.argent = async () => {
+  if (!isVerified()) return need('voir votre porte-monnaie');
+  const back = `<a class="back" href="#profil">← Profil</a><h2>Mon porte-monnaie</h2>`;
+  if (!S.priv?.payouts_enabled) return `${back}<p>Ajoutez votre compte bancaire pour recevoir l'argent de vos missions.</p><a class="btn big-go" href="#versements">Continuer</a>`;
+  const w = await fn('wallet'), total = w.available + w.pending;
+  const day = t => new Date(t * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  const PST = { paid: '✓ Envoyé', pending: 'En cours', in_transit: 'En route', failed: 'Échoué, argent rendu', canceled: 'Annulé' };
+  return `${back}
+  <div class="lock"><span>Votre argent</span><div class="big">${eur(total)}</div></div>
+  ${w.instant >= 40 ? `<button class="btn big-go" data-a="payout" data-x="instant" data-k="${w.instant}">⚡ Virer ${eur(w.instant)} tout de suite</button><p class="tiny">Sur votre compte bancaire, en général en moins de 30 minutes.</p>` : ''}
+  ${w.available >= 100 ? `<button class="btn alt" data-a="payout" data-x="standard" data-k="${w.available}">Virement classique : ${eur(w.available)}</button><p class="tiny">Arrive en quelques jours ouvrés.</p>` : ''}
+  ${!total ? '<p class="mut">Rien pour le moment. L\'argent de vos missions validées arrivera ici.</p>'
+    : w.instant < 40 && w.available < 100 ? `<div class="card"><b>Paiement en cours de traitement</b><p class="tiny">${w.next ? `Vous pourrez virer cet argent à partir du ${day(w.next)}.` : 'Vous pourrez bientôt virer cet argent.'} C'est le temps que le paiement par carte du demandeur soit encaissé.</p></div>`
+    : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
+  ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
+  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Virez-le dans les 90 jours. <a href="#versements">Changer de compte bancaire</a></p>`;
+};
+
 V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>Comment ça marche</h2>
   <div class="card"><h3>Prix et commission</h3><p>Le demandeur fixe le prix de la mission. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste.</p>
   <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
-  <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il est versé une fois la mission validée.</p></div>
-  <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé.</p></div>
+  <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire.</p></div>
+  <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
   <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune, le compte est exclu.</p></div>`;
 
 V.profil = async () => {
@@ -395,7 +413,7 @@ V.profil = async () => {
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
   <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
-  <a class="btn alt" href="#versements">Recevoir mon argent</a>
+  <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#${S.priv?.payouts_enabled ? 'argent' : 'versements'}">${S.priv?.payouts_enabled ? '👛 Mon porte-monnaie' : 'Recevoir mon argent'}</a>
   <a class="btn alt" href="#aide">Comment ça marche</a>
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
   <button class="btn red" data-a="logout">Se déconnecter</button>`;
@@ -457,6 +475,11 @@ V.publier = async () => {
 
 const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée — à réaliser', in_review:'En attente de validation', disputed:'Litige — arbitrage en cours', released:'Terminée — paiement versé', refunded:'Remboursée au demandeur', split:'Partagée 50/50', cancelled:'Annulée'};
 
+// Ce que risque le demandeur s'il ne répond pas : dépend du contrôle de position des photos
+const reviewNote = (j, w) => j.position_flag
+  ? `<div class="ask"><b>⚠️ ${esc(j.position_flag)}</b><br>Regardez bien les photos avant de répondre. Votre argent reste bloqué tant que vous n'avez pas répondu.</div>`
+  : `<p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(w)} est payé automatiquement.</p>`;
+
 V.suivi = async () => {
   if (!S.session) return need('suivre vos missions');
   const uid = S.session.user.id;
@@ -482,8 +505,8 @@ V.suivi = async () => {
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : 'Mission annulée.'}</p>` : ''}
-    ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
-    ${j.status === 'released' ? `<div class="prix"><span>Versé sur votre compte</span><b>${eur(j.price_cents - j.fee_cents)}</b></div>` : ''}${rateBtn(j, j.req_p)}
+    ${j.status === 'in_review' && j.position_flag ? `<p class="tiny"><b>${esc(j.position_flag)}.</b> Le demandeur doit valider lui-même : il n'y a pas de paiement automatique. Sans réponse sous 48 h, l'équipe Confia décide.</p>` : j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
+    ${j.status === 'released' ? `<div class="prix"><span>Ajouté à votre porte-monnaie</span><b>${eur(j.price_cents - j.fee_cents)}</b></div><a class="btn" href="#argent">Ouvrir mon porte-monnaie</a>` : ''}${rateBtn(j, j.req_p)}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.worker_p)}<h3>${esc(j.missions.title)}</h3></div>
     <p class="tiny">${nm(j.worker_p)} · ${starTxt(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.worker_p)}
@@ -497,7 +520,7 @@ V.suivi = async () => {
     ${j.status === 'paid' && !over(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
     ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
     ${j.status === 'in_review' ? `${pics[j.id] ? `<div class="pics"><figure><div class="ill"><img src="${esc(pics[j.id][0])}" alt="Avant"></div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill"><img src="${esc(pics[j.id][1])}" alt="Après"></div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>` : '<p class="tiny">Code de validation saisi pendant le créneau.</p>'}
-      <p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(j.worker_p)} est payé automatiquement.</p>
+      ${reviewNote(j, j.worker_p)}
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
     ${rateBtn(j, j.worker_p)}
   </div>`;
@@ -548,7 +571,7 @@ V.travail = async id => {
     const url = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
     const [bp, ap] = await Promise.all([url(j.before_path), url(j.after_path)]);
     return top + head + `<div class="step"><span class="badge o">Étape 2 sur 2</span><h3>Terminer la mission</h3>
-    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. Heure du serveur et position enregistrées.</p>
+    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. <b>Autorisez la localisation</b> : sans elle, ou à plus de 500 m de l'adresse, pas de paiement automatique.</p>
     <div class="pics"><figure><div class="ill">${bp ? `<img src="${esc(bp)}" alt="Avant">` : ''}</div><figcaption>${bp ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
     <figure><div class="ill">${ap ? `<img src="${esc(ap)}" alt="Après">` : ''}</div><figcaption>${ap ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
     <label for="pb">Photo avant de commencer le travail</label><input id="pb" type="file" accept="image/*" capture="environment" data-proof="before" data-job="${j.id}" ${j.before_path ? 'disabled' : ''}>
@@ -591,7 +614,7 @@ V.encours = async id => {
       const [b, a] = await Promise.all([j.before_path, j.after_path].map(async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null));
       pics = `<div class="pics"><figure><div class="ill">${b ? `<img src="${esc(b)}" alt="Avant">` : ''}</div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>`;
     }
-    body = `<div class="step"><h3>Mission terminée</h3>${pics}<p class="tiny"><b>Il vous reste ${left(j.review_deadline)}</b> pour valider ou signaler. Sans réponse, ${nm(w)} est payé automatiquement.</p>
+    body = `<div class="step"><h3>Mission terminée</h3>${pics}${reviewNote(j, w)}
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div></div>`;
   } else body = `<div class="card"><b>${JST[j.status]}</b></div>`;
   return `<a class="back" href="#suivi">← Suivi</a>
@@ -754,7 +777,7 @@ function route() {
 }
 function navBar(cur) {
   const it = [['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
-  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', travail:'suivi', encours:'suivi'};
+  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', travail:'suivi', encours:'suivi'};
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
   $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm" href="#inscription">S'inscrire</a>`;
@@ -973,6 +996,13 @@ const A = {
     if (error) return err('ecp', /créneau/.test(error.message) ? error.message : 'Proposition impossible.');
     wantSet(null); sheet(''); toast(`✓ Proposition envoyée : vous recevrez ${eur(n)} si elle est acceptée.`, 5000); render();
   },
+  payout(x, e, k) {
+    sheet(`<h3>Virer ${eur(+k)} ?</h3><p>L'argent part sur votre compte bancaire${x === 'instant' ? ', en général en moins de 30 minutes' : ' et arrive en quelques jours ouvrés'}.</p><button class="btn big-go" data-a="payoutGo" data-x="${x}">Oui, virer</button>`);
+  },
+  async payoutGo(x) {
+    let r; try { r = await fn('wallet', { action: 'payout', method: x }); } finally { sheet(''); }
+    toast(`✓ ${eur(r.amount)} envoyés vers votre compte bancaire.`, 6000); await render();
+  },
   async nudge(x) {
     const { error } = await sb.rpc('nudge_offer', { p_offer: +x });
     toast(error ? error.message : '✓ Le demandeur a été relancé par email.', 5000); render();
@@ -1024,7 +1054,7 @@ const A = {
     sheet(''); toast(r.red_card ? 'Mission annulée. Deuxième carton jaune : votre compte est exclu définitivement.' : r.yellow_card ? 'Mission annulée. Carton jaune : candidatures bloquées 48 h.' : r.fee_cents ? `Mission annulée. ${eur(r.fee_cents)} de frais retenus, le reste est remboursé.` : 'Mission annulée.', 6000);
     location.hash = '#suivi';
   },
-  async submitPics(x) { await fn('job-action', { job_id: +x, action: 'submit', ...(await pos()) }); toast('Photos envoyées. Le demandeur a 6 h pour valider.'); location.hash = '#suivi'; },
+  async submitPics(x) { const r = await fn('job-action', { job_id: +x, action: 'submit', ...(await pos()) }); toast(r.flagged ? "Photos envoyées. Leur position n'a pas pu être confirmée : le demandeur doit valider lui-même." : 'Photos envoyées. Le demandeur a 6 h pour valider.', 6000); location.hash = '#suivi'; },
   async checkCode(x) {
     const code = val('cd'); if (!/^\d{4}$/.test(code)) return err('ec', '4 chiffres.');
     const r = await fn('job-action', { job_id: +x, action: 'code', code, ...(await pos()) });

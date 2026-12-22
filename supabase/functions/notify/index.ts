@@ -59,6 +59,30 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Relance envoyée par l'intervenant : sa candidature attend toujours une réponse
+    if (ev.type === "offer_nudge") {
+      const { data: o } = await admin.from("offers").select("worker, status, missions(title, requester, status)").eq("id", ev.id).single();
+      const m = (o as any)?.missions;
+      if (o?.status === "pending" && m?.status === "open") await send(m.requester, `${await firstName(o.worker)} attend votre réponse pour « ${m.title} »`, [
+        `<b>${esc(await firstName(o.worker))}</b> a postulé à votre demande « ${esc(m.title)} » et attend votre réponse.`,
+        "Consultez son profil, puis acceptez ou refusez sa candidature.",
+      ], "Répondre");
+    }
+
+    // Rappel : le délai de validation se termine dans moins de 2 h
+    if (ev.type === "review_reminder") {
+      const { data: j } = await admin.from("jobs").select("requester, status, position_flag, review_deadline, missions(title)").eq("id", ev.id).single();
+      if (j?.status === "in_review") {
+        const title = (j as any).missions.title;
+        const until = new Date(j.review_deadline).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+        await send(j.requester, `Rappel : validez la mission « ${title} »`, [
+          `La mission « ${esc(title)} » est terminée et attend votre réponse.`,
+          j.position_flag ? `<b>Attention : ${esc(j.position_flag)}.</b> Regardez bien les photos. Votre argent reste bloqué tant que vous n'avez pas répondu.`
+            : `<b>Sans réponse avant ${until}, l'intervenant sera payé automatiquement.</b> Si quelque chose ne va pas, signalez-le avant.`,
+        ], "Répondre maintenant");
+      }
+    }
+
     if (ev.type === "dispute") {
       const { data: d } = await admin.from("disputes").select("*, jobs(requester, worker, missions(title))").eq("id", ev.id).single();
       if (d) {
@@ -99,14 +123,15 @@ Deno.serve(async (req) => {
         case "in_review":
           await send(j.requester, `Mission terminée : merci de valider « ${j.missions.title} »`, [
             `L'intervenant a terminé la mission « ${t} ».`,
-            "Vérifiez et touchez <b>Valider</b>, ou <b>Signaler</b> en cas de problème. <b>Sans réponse sous 6 h, le paiement part automatiquement.</b>",
+            j.position_flag ? `<b>Attention : ${esc(j.position_flag)}.</b> Regardez bien les photos, puis touchez <b>Valider</b> ou <b>Signaler</b>. Votre argent reste bloqué tant que vous n'avez pas répondu.`
+              : "Vérifiez et touchez <b>Valider</b>, ou <b>Signaler</b> en cas de problème. <b>Sans réponse sous 6 h, le paiement part automatiquement.</b>",
           ], "Valider la mission");
           break;
         case "released":
           await send(j.worker, `Vous avez été payé : ${net}`, [
-            `La mission « ${t} » est validée. <b>${net}</b> ont été envoyés sur votre compte de versement. Le virement arrive sur votre banque sous quelques jours ouvrés.`,
-            "Pensez à noter le demandeur dans l'appli.",
-          ]);
+            `La mission « ${t} » est validée. <b>${net}</b> ont été ajoutés à votre porte-monnaie Confia.`,
+            "Ouvrez votre porte-monnaie pour les envoyer sur votre compte bancaire. Pensez aussi à noter le demandeur dans l'appli.",
+          ], "Ouvrir mon porte-monnaie", "argent");
           break;
         case "refunded": case "split":
           for (const u of [j.requester, j.worker]) await send(u, `Décision sur le litige : « ${j.missions.title} »`, [

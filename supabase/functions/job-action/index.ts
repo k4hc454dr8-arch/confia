@@ -8,6 +8,23 @@ import {
 
 const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOString();
 
+// Contrôle de position des photos : plus de 500 m de l'adresse, ou position absente → pas de paiement automatique
+const MAX_PHOTO_DISTANCE_M = 500;
+function meters(aLat: number, aLng: number, bLat: number, bLng: number) {
+  const r = Math.PI / 180, h = Math.sin((bLat - aLat) * r / 2) ** 2
+    + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin((bLng - aLng) * r / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+async function positionFlag(job: any): Promise<string | null> {
+  const pts = [[job.before_lat, job.before_lng], [job.after_lat, job.after_lng]];
+  if (pts.some(([a, b]) => a == null || b == null)) return "Position absente sur une photo";
+  const { data: p } = await admin.from("mission_private").select("lat, lng").eq("mission_id", job.mission_id).maybeSingle();
+  if (p?.lat == null || p?.lng == null) return null; // adresse introuvable sur la carte : on ne pénalise pas l'intervenant
+  const d = Math.max(...pts.map(([a, b]) => meters(a, b, p.lat, p.lng)));
+  if (d <= MAX_PHOTO_DISTANCE_M) return null;
+  return `Photo prise à environ ${d < 1000 ? `${Math.round(d / 100) * 100} m` : `${(d / 1000).toFixed(1).replace(".", ",")} km`} de l'adresse`;
+}
+
 Deno.serve(handler(async (req) => {
   const user = await currentUser(req);
   const body = await req.json();
@@ -83,11 +100,12 @@ Deno.serve(handler(async (req) => {
     // Photos avant + après envoyées : le demandeur a REVIEW_HOURS heures pour valider ou signaler
     case "submit": {
       if (!isWorker || job.status !== "paid" || !job.before_path || !job.after_path) throw new HttpError(409, "Il manque une photo.");
+      const flag = await positionFlag(job);
       await admin.from("jobs").update({
-        status: "in_review", review_deadline: deadline(),
+        status: "in_review", position_flag: flag, review_deadline: deadline(),
         ended_at: new Date().toISOString(), end_lat: lat, end_lng: lng,
       }).eq("id", job.id);
-      return json({ ok: true, review_deadline: deadline() });
+      return json({ ok: true, review_deadline: deadline(), flagged: !!flag });
     }
 
     // Code donné par le demandeur à la fin de la mission
@@ -136,7 +154,7 @@ Deno.serve(handler(async (req) => {
     // Le demandeur signale un problème : l'argent reste bloqué, l'admin tranche
     case "report": {
       if (!isRequester || !["paid", "in_review"].includes(job.status)) throw new HttpError(409, "Signalement impossible.");
-      if (job.status === "in_review" && Date.parse(job.review_deadline) < Date.now())
+      if (job.status === "in_review" && !job.position_flag && Date.parse(job.review_deadline) < Date.now())
         throw new HttpError(409, "Le délai de validation est dépassé.");
       const reason = String(body.reason ?? "").trim().slice(0, 1000);
       if (reason.length < 5) throw new HttpError(400, "Expliquez le problème en quelques mots.");
