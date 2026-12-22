@@ -16,6 +16,11 @@ jobs:
     environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
+      # Numéro de version sur les fichiers du site : le téléphone recharge les nouveaux dès que la page est rechargée
+      - run: |
+          V="${GITHUB_SHA::8}"
+          sed -i -E "s/(src|href)=\"(app\.js|config\.js|style\.css)\"/\1=\"\2?v=$V\"/" web/index.html
+          test "$(grep -cE "(app\.js|config\.js|style\.css)\?v=$V" web/index.html)" = 3
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
