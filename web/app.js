@@ -525,7 +525,7 @@ const cTabs = on => `<div class="ctabs">${[['', 'Chat'], ['trouver', 'Trouver'],
 const misCard = m => m ? `<a class="mis" href="#mission-${m.id}"><b>${esc(m.title)}</b><span>${esc(m.city)} · ${m.open ? eur(net(m.price)) : 'déjà prise ou passée'}</span></a>` : '';
 const cJoin = () => S.session ? `<a class="btn" style="background:#6b4eff;color:#fff" href="#pseudo">Rejoindre pour écrire</a>` : `<a class="btn" style="background:#6b4eff;color:#fff" href="#inscription">S'inscrire pour écrire</a>`;
 const chatRow = m => m.bot ? `<div class="cm bot"><span class="cav rb">🤖</span><div class="cb"><b>ConfiaBot · robot</b>${esc(m.body)}</div></div>`
-  : m.mine ? `<div class="cm me"><div class="cb">${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}${m.seen ? ' · vu' : ''}</time></div>${m.who ? `<button class="dots" data-a="msgMenu" data-x="${m.id}" aria-label="Options">⋯</button>` : ''}</div>`
+  : m.mine ? `<div class="cm me"><div class="cb">${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}${m.seen ? ' · vu' : ''}</time></div></div>`
   : `<div class="cm">${m.who ? avImg(m.who.a) : ''}<div class="cb">${m.who ? `<b>${esc(m.who.p)} <span>Niv. ${m.who.lvl}</span></b>` : ''}${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}</time></div>${S.session ? `<button class="dots" data-a="msgMenu" data-x="${m.id}" aria-label="Options">⋯</button>` : ''}</div>`;
 let chatTimer;
 // Le chat se recharge toutes les 4 secondes tant que la page est affichée
@@ -565,7 +565,7 @@ V.communaute = async tab => {
     ${bl.length ? `<h3 class="sec">Bloqués</h3>${bl.map(m => mRow(m, `<button class="sm line" data-a="cUnblock" data-x="${m.h}">Débloquer</button>`)).join('')}` : ''}`;
   }
   setTimeout(() => chatLoop('chat', '', true), 0);
-  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Restez respectueux, ne donnez pas vos coordonnées.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
+  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Un message envoyé ne peut plus être supprimé. Ne donnez pas vos coordonnées.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
 };
 V.ami = async h => {
   if (!S.com?.joined) return V.communaute();
@@ -1277,7 +1277,6 @@ const A = {
   msgMenu(x) {
     const m = S.msgs?.find(y => y.id === +x); if (!m) return;
     const chat = route().name === 'communaute', w = m.who;
-    if (m.mine) return sheet(`<h3>Votre message</h3><button class="btn red" data-a="msgDel" data-x="${m.id}">Supprimer</button>`);
     sheet(`${w ? `<div class="frow" style="border:0">${avImg(w.a)}<div><b>${esc(w.p)}</b><span>${[w.city, 'Niveau ' + w.lvl].filter(Boolean).map(esc).join(' · ')}</span></div></div>` : '<h3>Message</h3>'}
       ${w && S.com?.joined ? `<button class="btn" style="background:#6b4eff;color:#fff" data-a="fAsk" data-x="${w.h}">Ajouter en ami</button>` : ''}
       <button class="btn alt" data-a="repAsk" data-x="${m.id}" data-k="${chat ? 'chat' : 'dm'}">Signaler ce message</button>
