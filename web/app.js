@@ -37,6 +37,14 @@ const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCa
 const FICHES = [];
 const pts = n => `⭐ ${(n || 0).toLocaleString('fr-FR')} pts`;
 const starTxt = p => (p?.rating_count ? `★ ${String(p.rating).replace('.', ',')} (${p.rating_count} avis)` : 'Nouveau · pas encore noté') + (p?.score ? ` · ${pts(p.score)}` : '');
+// Après un litige : ce que chacun reçoit vraiment
+const CARTE = 'sur la carte utilisée pour payer, en général sous 5 à 10 jours';
+const verdict = (j, worker) => {
+  if (j.status !== 'refunded' && j.status !== 'split') return '';
+  const half = Math.floor(j.price_cents / 2), own = half - Math.round(half * .15);
+  return `<div class="ask"><b>Décision de l'équipe Confia</b><br>${j.status === 'refunded' ? (worker ? 'Le demandeur a été remboursé. Vous ne recevez rien pour cette mission.' : `Vous êtes remboursé de <b>${eur(j.price_cents)}</b> ${CARTE}.`)
+    : worker ? `Montant partagé en deux : <b>${eur(own)}</b> ajoutés à votre porte-monnaie.` : `Montant partagé en deux : <b>${eur(half)}</b> vous sont remboursés ${CARTE}.`}</div>`;
+};
 const rateBtn = (j, p) => !['released','split'].includes(j.status) ? '' : S.myReviews?.[j.id] ? `<p class="tiny">Vous avez noté ${nm(p)} : ${'★'.repeat(S.myReviews[j.id])}</p>` : `<button class="btn alt" data-a="review" data-x="${j.id}" data-k="${nm(p)}">Noter ${nm(p)}</button>`;
 const ficheLink = p => { FICHES.push(p); return `<button class="tiny" style="all:unset;color:var(--mint-d,#0a7);font-size:13px;cursor:pointer;display:block;margin-top:2px" data-a="fiche" data-x="${FICHES.length - 1}">Voir sa fiche ›</button>`; };
 const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
@@ -457,7 +465,7 @@ V.versements = async () => {
 V.argent = async () => {
   if (!isVerified()) return need('voir votre porte-monnaie');
   const back = `<a class="back" href="#profil">← Profil</a><h2>Mon porte-monnaie</h2>`;
-  if (!S.priv?.payouts_enabled) return `${back}<div class="lock"><span>Votre argent</span><div class="big">${eur(0)}</div></div><p>L'argent de vos missions arrivera ici. Pour postuler et être payé, ajoutez d'abord votre compte bancaire.</p><a class="btn big-go" href="#versements">Continuer</a>`;
+  if (!S.priv?.payouts_enabled) return `${back}<div class="lock"><span>Votre argent</span><div class="big">${eur(0)}</div></div><p>L'argent des missions que vous faites arrivera ici. Pour postuler et être payé, ajoutez d'abord votre compte bancaire.</p><a class="btn big-go" href="#versements">Continuer</a><p class="tiny" style="margin-top:16px"><b>Vous attendez un remboursement ?</b> Il ne passe pas par ici : il revient ${CARTE}.</p>`;
   const w = await fn('wallet'), total = w.available + w.pending;
   const day = t => new Date(t * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   const PST = { paid: '✓ Envoyé', pending: 'En cours', in_transit: 'En route', failed: 'Échoué, argent rendu', canceled: 'Annulé' };
@@ -822,7 +830,7 @@ V.suivi = async () => {
 
   const badge = s => `<span class="badge ${s === 'disputed' ? 'r' : ['released','paid'].includes(s) ? '' : 'o'}">${JST[s]}</span>`;
   const workCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.req_p)}<h3>${esc(j.missions.title)}</h3></div>
-    <p class="tiny">${nm(j.req_p)} · ${starTxt(j.req_p)} · ${slot(j.missions)}${['cancelled', 'refunded', 'split'].includes(j.status) ? '' : ` · vous recevez ${eur(j.price_cents - j.fee_cents)}`}</p>${ficheLink(j.req_p)}
+    <p class="tiny">${nm(j.req_p)} · ${starTxt(j.req_p)} · ${slot(j.missions)}${['cancelled', 'refunded', 'split'].includes(j.status) ? '' : ` · vous recevez ${eur(j.price_cents - j.fee_cents)}`}</p>${ficheLink(j.req_p)}${verdict(j, true)}
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : j.cancelled_by === j.worker ? 'Vous avez annulé cette mission.' : j.cancel_fee_cents ? `Annulée par le demandeur moins de 24 h avant. <b>${eur(Math.round(j.price_cents * .15))} de dédommagement</b> ajoutés à votre porte-monnaie.` : 'Annulée par le demandeur.'}</p>` : ''}
@@ -835,7 +843,8 @@ V.suivi = async () => {
     ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
     ${['paid','in_review'].includes(j.status) ? `<a class="btn" href="#encours-${j.id}">Ouvrir la mission</a>` : ''}
     ${['awaiting_payment','paid'].includes(j.status) && !j.started_at && !over(j) ? `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${Date.parse(j.missions.slot_start) - Date.now() < 24 * 3600000 ? 1 : ''}">Annuler la mission</button>` : ''}
-    ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous avez été remboursé en totalité." : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus, le reste a été remboursé.` : !j.paid_at ? 'Annulée avant le paiement.' : j.cancelled_by === j.worker ? `Annulée par l'intervenant. Vous êtes remboursé de ${eur(j.price_cents)}, et votre demande est remise en ligne.` : `Annulée. Vous êtes remboursé de ${eur(j.price_cents)}.`}</p>` : ''}
+    ${verdict(j, false)}
+    ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus. ${eur(j.price_cents - j.cancel_fee_cents)} vous sont remboursés ${CARTE}.` : !j.paid_at ? 'Annulée avant le paiement.' : j.cancelled_by === j.worker ? `Annulée par l'intervenant. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}. Votre demande est remise en ligne.` : `Annulée. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.`}</p>` : ''}
     ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${j.started_at ? `${nm(j.worker_p)} a commencé mais n'a pas encore terminé dans l'appli.` : `${nm(j.worker_p)} n'a pas signalé son arrivée. Sans réponse de votre part, vous serez remboursé automatiquement 2 h après la fin du créneau.`} Votre argent reste bloqué en attendant.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>` : ''}
     ${j.status === 'paid' && !over(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir pendant le créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
