@@ -52,7 +52,17 @@ const err = (id, m) => { const e = $('#' + id); if (e) e.textContent = m; };
 
 // Appel d'une fonction serveur, avec le message d'erreur lisible
 async function fn(name, body = {}) {
-  const { data, error } = await sb.functions.invoke(name, { body });
+  let { data, error } = await sb.functions.invoke(name, { body });
+  // connexion refusée par le serveur : on la renouvelle, sinon on redemande le mot de passe
+  if (S.session && error?.context?.status === 401) {
+    const { data: r } = await sb.auth.refreshSession();
+    if (r?.session) ({ data, error } = await sb.functions.invoke(name, { body }));
+    if (error?.context?.status === 401) {
+      await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+      await loadMe(); location.hash = '#connexion';
+      throw new Error('Votre connexion a expiré. Reconnectez-vous, puis recommencez.');
+    }
+  }
   if (error) {
     let msg = 'Erreur, veuillez réessayer.';
     try { msg = (await error.context.json()).error || msg; } catch {}
@@ -1274,7 +1284,8 @@ const A = {
   async notifTest() { await rpc('push_test'); toast('Essai envoyé : il arrive dans quelques secondes.', 5000); },
   async notifOff() { const s = await pushSub(); if (s) { await rpc('push_drop', { p_endpoint: s.endpoint }); await s.unsubscribe(); } try { localStorage.setItem('sansNotif', '1'); } catch {} toast('Notifications désactivées sur ce téléphone'); await render(); },
   logoutAsk() { sheet('<h3>Se déconnecter ?</h3><p>Il faudra votre email et votre mot de passe pour revenir.</p><button class="btn red" data-a="logout">Oui, me déconnecter</button>'); },
-  async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut(); location.hash = '#accueil'; await reload(); },
+  async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut({ scope: 'local' }); // ce téléphone seulement, pas les autres
+    location.hash = '#accueil'; await reload(); },
 
   qc(x, e, k, btn) {
     const q = S.me.quiz = S.me.quiz || {}; const a = q[x] = q[x] || { c: [], t: '' }; const c = (String(x).startsWith('r') ? QUIZ_R[+x.slice(1)] : QUIZ[+x])[1][k];
