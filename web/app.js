@@ -194,6 +194,7 @@ V.accueil = async () => {
   if (!S.session) return V.missions();
   const waiting = await pendingAnswers();
   const news = S.com?.joined ? (await sb.rpc('community_badge')).data || 0 : 0;
+  const tm = await loadTeam();
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
     ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'M12 5v14M5 12h14'],
@@ -206,6 +207,8 @@ V.accueil = async () => {
   return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
+  ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
+  ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
   <div class="points"><a href="#score"><span class="st">⭐</span><span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
   <div class="tiles"><a class="com" href="#communaute"><span>💬</span><span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
 };
@@ -531,23 +534,70 @@ let chatTimer;
 // Le chat se recharge toutes les 4 secondes tant que la page est affichée
 async function chatLoop(kind, h, first) {
   clearTimeout(chatTimer);
-  const here = () => { const r = route(); return kind === 'dm' ? r.name === 'ami' && r.id === h : r.name === 'communaute' && !r.id; };
+  const here = () => { const r = route(); return kind === 'mon' ? r.name === 'mon' : kind === 'eq' ? r.name === 'equipe' && r.id === h : kind === 'dm' ? r.name === 'ami' && r.id === h : r.name === 'communaute' && !r.id; };
   if (!here()) return;
   if (first || !document.hidden) try {
-    const d = kind === 'dm' ? await rpc('dm_read', { p_h: h }) : await rpc('chat_read'), list = kind === 'dm' ? d.list : d, el = $('#chat');
+    const d = kind === 'mon' ? await rpc('team_read') : kind === 'eq' ? await rpc('team_thread', { p_h: h }) : kind === 'dm' ? await rpc('dm_read', { p_h: h }) : await rpc('chat_read'), list = d.list || d, el = $('#chat');
     if (!here() || !el) return;
-    S.msgs = list; const html = list.map(chatRow).join('') || '<p class="mut" style="text-align:center;padding:30px 0">Dites bonjour 👋</p>';
+    S.msgs = list; const html = kind === 'mon' ? list.map(m => teamRow(m, true)).join('') + (list.length && list.filter(m => m.kind !== 'auto').at(-1)?.kind === 'membre' ? '<p class="tiny" style="text-align:center;margin:14px 0">✓ Bien reçu. Une personne de l\'équipe vous répondra ici. Vous recevrez un email.</p>' : '')
+      : kind === 'eq' ? list.map(m => teamRow(m, false)).join('')
+      : list.map(chatRow).join('') || '<p class="mut" style="text-align:center;padding:30px 0">Dites bonjour 👋</p>';
     if (html !== el._h) { const low = first || innerHeight + scrollY > document.documentElement.scrollHeight - 160; el._h = html; el.innerHTML = html; if (low) scrollTo(0, document.documentElement.scrollHeight); }
   } catch (e) { if (first) { $('#chat').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; } }
   chatTimer = setTimeout(() => chatLoop(kind, h), 4000);
 }
+// Mon Confia : ce sont des personnes qui répondent, pas une IA
+const TOPICS = [['💼 Travail', 'J\'ai une question sur mon travail : '], ['💶 Argent', 'J\'ai une question d\'argent : '], ['❤️ Amour', 'J\'ai besoin d\'un conseil en amour : '], ['🫂 Besoin de parler', 'J\'ai besoin de parler. '], ['📄 Un papier', 'J\'ai un papier à remplir ou à comprendre : '], ['🏠 Aide à la maison', 'J\'ai besoin d\'aide à la maison : '], ['✨ Autre chose', '']];
+const teamRow = (m, own) => {
+  if (m.kind === 'auto') return `<div class="cm sos"><div class="cb"><b>Message automatique</b>${esc(m.body)}<span class="tels">${['3114', '3919', '17', '15', '112'].filter(n => m.body.includes('le ' + n)).map(n => `<a href="tel:${n}">📞 ${n}</a>`).join('')}</span></div></div>`;
+  const right = own === (m.kind === 'membre');
+  return right ? `<div class="cm me"><div class="cb">${esc(m.body)}<time>${dt(m.at)}${m.seen ? ' · lu' : ''}${m.by ? ' · ' + esc(m.by) : ''}</time></div></div>`
+    : `<div class="cm">${own ? '<span class="cav rb">✨</span>' : avImg(S.eq?.a)}<div class="cb"><b>${own ? 'L\'équipe Confia' : esc(S.eq?.p)}</b>${esc(m.body)}<time>${dt(m.at)}</time></div></div>`;
+};
+const tBar = (kind, h = '') => `<form class="cbar white" data-form="cSend" data-kind="${kind}" data-h="${h}"><textarea id="cmsg" rows="2" maxlength="3000" placeholder="${kind === 'mon' ? 'Écrivez ce que vous voulez…' : 'Votre réponse…'}" aria-label="Message"></textarea><button type="submit" aria-label="Envoyer">➤</button></form>`;
+const loadTeam = async () => { if (S.session) S.team = (await sb.rpc('team_badge')).data || S.team; return S.team || {}; };
+V.mon = async () => {
+  if (!S.session) return `<div class="chead"><a href="#communaute" aria-label="Retour">←</a><b>✨ Mon Confia</b></div><div class="lock"><h3>Parlez à l'équipe Confia</h3><p>Une vraie personne vous répond, en privé. Inscrivez-vous pour écrire.</p><a class="btn" href="#inscription">S'inscrire</a><a class="btn alt" href="#connexion">Se connecter</a></div>`;
+  S.topic = null; setTimeout(() => chatLoop('mon', '', true), 0);
+  return `<div class="chead"><a href="#communaute" aria-label="Retour">←</a><b>✨ Mon Confia</b></div>
+  <div class="card"><b>Une vraie personne vous répond, pas un robot.</b><p style="margin:6px 0 0">Travail, argent, amour, moral, tout ce que vous voulez. Seule l'équipe Confia lit vos messages, avec votre pseudo.</p>
+  <p class="tiny" style="margin:8px 0 0">L'équipe n'est ni médecin, ni psychologue, ni conseiller financier, et ne répond pas toujours tout de suite. <b>Si vous allez très mal :</b> <a href="tel:3114">3114</a>, gratuit, jour et nuit. <b>Urgence :</b> <a href="tel:15">15</a> ou <a href="tel:112">112</a>.</p></div>
+  <div class="chips" style="flex-wrap:wrap">${TOPICS.map(([l], i) => `<button type="button" class="chip" data-a="topic" data-x="${i}">${l}</button>`).join('')}</div>
+  <div id="chat" class="long" aria-live="polite"><p class="mut">Chargement…</p></div>${tBar('mon')}`;
+};
+V.equipe = async h => {
+  const t = await loadTeam();
+  if (!t.team) return '<p style="padding:20px 0">Accès réservé à l\'équipe Confia.</p>';
+  await loadAv();
+  if (h) {
+    S.eq = await rpc('team_thread', { p_h: h }); setTimeout(() => chatLoop('eq', h, true), 0);
+    return `<div class="chead"><a href="#equipe" aria-label="Retour">←</a>${avImg(S.eq.a, 's')}<b>${esc(S.eq.p)}</b></div>
+    <p class="tiny" style="text-align:center;margin:10px 0 0">${S.eq.topic ? esc(S.eq.topic) + ' · ' : ''}Vos réponses sont signées « L'équipe Confia ». Ce qui est écrit ici reste privé.</p>
+    ${S.eq.urgent ? '<p class="card" style="border:2px solid #ff4d6d"><b>Ce message semble grave.</b> Répondez vite, avec douceur. Rappelez le 3114, ou le 15 en cas de danger. Vous n\'avez pas à gérer cela seul.</p>' : ''}
+    <div id="chat" class="long"><p class="mut">Chargement…</p></div>${S.eq.waiting ? `<button class="btn alt" data-a="teamDone" data-x="${h}">Pas besoin de répondre</button>` : ''}${tBar('eq', h)}`;
+  }
+  const list = await rpc('team_inbox'), w = list.filter(m => m.waiting), ok = list.filter(m => !m.waiting);
+  const row = m => `<a class="frow" href="#equipe-${m.h}">${avImg(m.a)}<div><b>${esc(m.p)}</b><span>${m.topic ? esc(m.topic) + ' · ' : ''}${dt(m.at)}</span><span class="last">${esc(m.last || '')}</span></div>${m.urgent ? '<span class="nb">Urgent</span>' : m.waiting ? '<span class="nb">1</span>' : ''}</a>`;
+  return `<div class="chead"><a href="#accueil" aria-label="Retour">←</a><b>Messages reçus</b></div>
+  <h3 class="sec">À répondre (${w.length})</h3>${w.map(row).join('') || '<p class="mut">Tout le monde a sa réponse 🎉</p>'}
+  ${ok.length ? `<h3 class="sec">Déjà répondu</h3>${ok.map(row).join('')}` : ''}
+  ${S.me?.is_admin ? '<a class="btn alt" href="#aidants">Gérer les aidants</a>' : ''}`;
+};
+V.aidants = async () => {
+  if (!S.me?.is_admin) return '<p>Accès réservé.</p>';
+  await loadAv(); const list = await rpc('helpers_list');
+  return `<a class="back" href="#equipe">← Messages reçus</a><h2>Mes aidants</h2><p>Un aidant peut <b>lire tous les messages privés</b> de Mon Confia et y répondre. Ajoutez seulement une personne de confiance.</p>
+  <form data-form="helperAsk"><label for="hp">Son pseudo</label><input id="hp" maxlength="20" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Ex. Soleil38"><button class="btn" type="submit">Ajouter</button></form>
+  <h3 class="sec">Aidants (${list.length})</h3>${list.map(m => `<div class="frow">${avImg(m.a)}<div><b>${esc(m.p)}</b></div><button class="sm line" data-a="helperOff" data-x="${esc(m.p)}">Retirer</button></div>`).join('') || '<p class="mut">Personne pour l\'instant : vous répondez seul.</p>'}`;
+};
 const cBar = (kind, h = '') => `<form class="cbar" data-form="cSend" data-kind="${kind}" data-h="${h}">${kind === 'chat' ? '<button type="button" class="bt" data-a="askBot" aria-label="Demander à ConfiaBot">🤖</button>' : ''}<input id="cmsg" maxlength="${kind === 'dm' ? 1000 : 500}" autocomplete="off" enterkeyhint="send" placeholder="Écrire un message…" aria-label="Message"><button type="submit" aria-label="Envoyer">➤</button></form>`;
 const mRow = (m, right) => `<div class="frow">${avImg(m.a)}<div><b>${esc(m.p)}</b><span>${[m.city, `Niveau ${m.lvl}`].filter(Boolean).map(esc).join(' · ')}</span>${m.likes?.length ? `<span>${m.likes.slice(0, 4).map(esc).join('  ')}</span>` : ''}</div>${right}</div>`;
 V.communaute = async tab => {
   await loadAv();
   const inn = !!S.com?.joined && isVerified();
   S.cNews = inn ? (await sb.rpc('community_badge')).data || 0 : 0;
-  const head = `<div class="chead"><a href="#accueil" aria-label="Retour">←</a><b>Communauté</b></div>`;
+  const tm = await loadTeam();
+  const head = `<div class="chead"><a href="#accueil" aria-label="Retour">←</a><b>Communauté</b><a class="magic" href="#mon">✨ Mon Confia${tm.mine ? ` <i>${tm.mine}</i>` : ''}</a></div>`;
   if (!inn && tab) return `${head}${cTabs(tab)}<div class="lock"><h3>Réservé aux membres</h3><p>Choisissez votre pseudo et votre avatar pour vous faire des amis.</p>${cJoin()}</div>`;
   if (tab === 'trouver') {
     S.fCity ??= S.com.city || '';
@@ -607,6 +657,7 @@ V.profil = async () => {
   <a class="btn ${S.priv?.payouts_enabled ? 'mint' : 'alt'}" href="#argent">Mon porte-monnaie</a>
   <a class="btn alt" href="#pseudo">${S.com ? 'Mon pseudo et mon avatar' : 'Choisir mon pseudo'}</a>
   <a class="btn alt" href="#aide">Comment ça marche</a>
+  ${S.team?.team || S.me?.is_admin ? '<a class="btn alt" href="#equipe">✨ Messages reçus</a>' : ''}
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
   <a class="btn ${hasPw() ? 'alt' : 'mint'}" href="#motdepasse">${hasPw() ? 'Changer mon mot de passe' : '🔑 Créer mon mot de passe'}</a>
   <button class="btn red" data-a="logout">Se déconnecter</button>`;
@@ -1014,7 +1065,7 @@ async function render(scroll = false) {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
     $('#main').innerHTML = html;
-    document.body.classList.toggle('chat', r.name === 'ami' || (r.name === 'communaute' && !r.id));
+    document.body.classList.toggle('chat', r.name === 'ami' || (r.name === 'mon' && !!S.session) || (r.name === 'equipe' && !!r.id) || (r.name === 'communaute' && !r.id));
     if (r.name === 'travail' || r.name === 'encours') mountMap();
     liveBar(r.name);
   } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>`; }
@@ -1265,10 +1316,17 @@ const A = {
   },
   async cSend() {
     const f = document.querySelector('.cbar'), i = $('#cmsg'), t = i.value.trim(); if (!t) return;
-    const dm = f.dataset.kind === 'dm', h = f.dataset.h;
-    await rpc(dm ? 'dm_send' : 'chat_send', dm ? { p_h: h, p_body: t } : { p_body: t });
+    const kd = f.dataset.kind, dm = kd === 'dm', h = f.dataset.h;
+    if (kd === 'mon') { await rpc('team_send', { p_body: t, p_topic: S.topic || null }); S.topic = null; }
+    else if (kd === 'eq') await rpc('team_reply', { p_h: h, p_body: t });
+    else await rpc(dm ? 'dm_send' : 'chat_send', dm ? { p_h: h, p_body: t } : { p_body: t });
     i.value = ''; i.focus(); await chatLoop(f.dataset.kind, h, true);
   },
+  topic(x) { const i = $('#cmsg'), t = TOPICS[+x]; S.topic = t[0]; if (!i.value.trim() || TOPICS.some(o => o[1] && o[1].trim() === i.value.trim())) i.value = t[1]; i.focus(); },
+  async teamDone(x) { await rpc('team_done', { p_h: x }); toast('✓ Classé'); location.hash = '#equipe'; },
+  helperAsk() { const p = val('hp'); if (!p) return; sheet(`<h3>Ajouter ${esc(p)} ?</h3><p>Cette personne pourra lire tous les messages privés envoyés à l'équipe, et y répondre.</p><button class="btn" data-a="helperOn" data-x="${esc(p)}">Oui, ajouter</button>`); },
+  async helperOn(x) { await rpc('helper_set', { p_pseudo: x, p_on: true }); sheet(''); toast('✓ Aidant ajouté'); render(); },
+  async helperOff(x) { await rpc('helper_set', { p_pseudo: x, p_on: false }); toast('Aidant retiré'); render(); },
   askBot() { const i = $('#cmsg'); if (!/@confiabot/i.test(i.value)) i.value = '@ConfiaBot ' + i.value; i.focus(); },
   async cFind() { S.fCity = val('fc'); await render(); },
   cLike(x) { S.fLike = x; render(); },

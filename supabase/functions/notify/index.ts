@@ -89,6 +89,23 @@ Deno.serve(async (req) => {
       if (r) for (const a of await admins()) await send(a, "Signalement dans la communauté", [`Motif : ${esc(r.reason)}`, "Ouvrez la modération pour voir le message et décider."], "Ouvrir la modération", "admin");
     }
 
+    // Mon Confia : l'email ne contient jamais le message, qui est privé
+    if (ev.type === "team_new") {
+      const { data: m } = await admin.from("team_msgs").select("member").eq("id", ev.id).single();
+      if (m) {
+        const { data: th } = await admin.from("team_threads").select("urgent").eq("member", m.member).single();
+        const { data: hs } = await admin.from("team_helpers").select("user_id");
+        const team = [...new Set([...await admins(), ...(hs ?? []).map((x) => x.user_id as string)])].filter((u) => u !== m.member);
+        for (const u of team) await send(u, th?.urgent ? "URGENT : un membre va mal, répondez vite" : "Un membre a écrit à l'équipe Confia", [
+          th?.urgent ? "<b>Un message reçu dans Mon Confia semble grave.</b> Les numéros d'urgence lui ont été affichés. Lisez-le dès que possible." : "Une personne attend votre réponse dans Mon Confia.",
+        ], "Lire et répondre", "equipe");
+      }
+    }
+    if (ev.type === "team_reply") {
+      const { data: m } = await admin.from("team_msgs").select("member").eq("id", ev.id).single();
+      if (m) await send(m.member, "L'équipe Confia vous a répondu", ["Une personne de l'équipe a répondu à votre message. Sa réponse vous attend dans Mon Confia."], "Lire la réponse", "mon");
+    }
+
     if (ev.type === "dispute") {
       const { data: d } = await admin.from("disputes").select("*, jobs(requester, worker, missions(title))").eq("id", ev.id).single();
       if (d) {
