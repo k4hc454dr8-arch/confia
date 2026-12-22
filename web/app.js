@@ -541,7 +541,7 @@ V.notifs = async () => {
   if (st === 'non') S.pkey = await rpc('push_key');
   const box = {
     installer: `<p>Sur iPhone, il faut d'abord ajouter Confia à votre écran d'accueil. C'est une règle d'Apple.</p>
-      <ol class="steps"><li>Touchez le bouton <b>Partager</b> de votre navigateur (le carré avec une flèche ↑, parfois caché derrière <b>•••</b>).</li><li>Descendez et touchez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li><li>Fermez cette page et ouvrez Confia avec sa <b>nouvelle icône</b>.</li><li>Connectez-vous, puis touchez <b>🔔 Activer les notifications</b> sur l'accueil.</li></ol>
+      <ol class="pas"><li>Touchez le bouton <b>Partager</b> de votre navigateur (le carré avec une flèche ↑, parfois caché derrière <b>•••</b>).</li><li>Descendez et touchez <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li><li>Fermez cette page et ouvrez Confia avec sa <b>nouvelle icône</b>.</li><li>Connectez-vous, puis touchez <b>🔔 Activer les notifications</b> sur l'accueil.</li></ol>
       <p class="tiny">La connexion se fait avec votre email et votre mot de passe. ${hasPw() ? '' : '<a href="#motdepasse">Créez d\'abord votre mot de passe</a>, sinon vous ne pourrez pas vous connecter dans l\'icône.'}</p>`,
     impossible: `<p>Ce navigateur ne sait pas recevoir de notifications. ${isIOS ? 'Mettez votre iPhone à jour (iOS 16.4 ou plus récent).' : 'Essayez avec Chrome, à jour.'} En attendant, vous êtes prévenu par email.</p>`,
     refuse: `<p>Les notifications sont bloquées sur ce téléphone.</p><p>${isIOS ? 'Ouvrez <b>Réglages → Notifications → Confia</b>, puis activez <b>Autoriser les notifications</b>.' : 'Touchez le cadenas à côté de l\'adresse du site, puis <b>Autorisations → Notifications → Autoriser</b>.'}</p>`,
