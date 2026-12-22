@@ -83,6 +83,12 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Signalement dans la communauté : la modération est prévenue
+    if (ev.type === "report") {
+      const { data: r } = await admin.from("reports").select("reason").eq("id", ev.id).single();
+      if (r) for (const a of await admins()) await send(a, "Signalement dans la communauté", [`Motif : ${esc(r.reason)}`, "Ouvrez la modération pour voir le message et décider."], "Ouvrir la modération", "admin");
+    }
+
     if (ev.type === "dispute") {
       const { data: d } = await admin.from("disputes").select("*, jobs(requester, worker, missions(title))").eq("id", ev.id).single();
       if (d) {

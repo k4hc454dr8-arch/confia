@@ -193,6 +193,7 @@ const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></
 V.accueil = async () => {
   if (!S.session) return V.missions();
   const waiting = await pendingAnswers();
+  const news = S.com?.joined ? (await sb.rpc('community_badge')).data || 0 : 0;
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
     ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'M12 5v14M5 12h14'],
@@ -206,7 +207,7 @@ V.accueil = async () => {
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
   <div class="points"><a href="#score"><span class="st">⭐</span><span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
-  <div class="tiles"><a class="com" href="#pseudo"><span>💬</span><span><b>Découvrir la communauté</b><span>${S.com ? `Bientôt ouverte · vous êtes ${esc(S.com.pseudo)}` : 'Bientôt ouverte · réservez votre pseudo'}</span></span></a>${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
+  <div class="tiles"><a class="com" href="#communaute"><span>💬</span><span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>${tiles.map(([h, t, d, p], i) => `<a class="tile ${i < 2 ? 'main' : ''}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
 };
 
 V.missions = async () => {
@@ -224,7 +225,7 @@ V.missions = async () => {
   <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
   <div class="cta"><a class="btn" href="#publier">Publier un besoin</a><button class="btn alt" data-a="toList">Voir les missions</button></div>
   <div class="trust"><div><b>Profils vérifiés</b>Pièce d'identité, selfie et domicile contrôlés</div><div><b>Vous payez après</b>L'argent reste bloqué jusqu'à votre accord</div><div><b>Jamais seul</b>Un souci ? On tranche avec photos, code et GPS</div></div>
-  <p class="pro">Vous avez du temps libre ? Rendez service près de chez vous, <b>contre rémunération</b>. <a href="#inscription">Devenir intervenant →</a></p></section>
+  <p class="pro">Vous avez du temps libre ? Rendez service près de chez vous, <b>contre rémunération</b>. <a href="#inscription">Devenir intervenant →</a></p><p class="pro">💬 <a href="#communaute">Voir le chat de la communauté →</a></p></section>
   <span id="missions-liste"></span>
   ${missionList(list)}`;
 };
@@ -261,6 +262,7 @@ V.mission = async id => {
       : o ? `<div class="card"><b>${{accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Vous recevez : ${eur(net(o.price_cents))}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
       : postuler;
   }
+  if (m.status === 'open' && S.com?.joined) action += `<button class="btn alt" data-a="shareMission" data-x="${m.id}" data-k="${mine ? 1 : ''}">💬 Partager à la communauté</button>`;
   return `<a class="back" href="#missions">← Missions</a>
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
   <p class="tiny" style="margin:12px 0 0">${CATS[m.category]}</p><h2>${esc(m.title)}</h2>
@@ -503,15 +505,74 @@ V.pseudo = async () => {
   S.likes = new Set(c.interests || []);
   setTimeout(() => $('#avimg') && drawAv(), 0);
   return `<a class="back" href="#accueil">← Accueil</a><h2>${S.com ? 'Mon profil de communauté' : 'Votre pseudo'}</h2>
-  <p>La communauté ouvre bientôt. Préparez votre profil : les autres membres verront votre pseudo, <b>jamais votre vrai nom ni votre adresse</b>.</p>
+  <p>Dans la communauté, on voit votre pseudo, <b>jamais votre vrai nom ni votre adresse</b>.</p>
   <label for="ps">Pseudo</label><input id="ps" data-pseudo="1" maxlength="20" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Ex. Soleil38" value="${esc(c.pseudo || '')}"><p class="tiny" id="psok" style="margin:6px 0 0">3 à 20 lettres ou chiffres, sans espace. Évitez votre nom.</p>
   <label>Mon avatar</label><div class="avbox"><img id="avimg" alt="Mon avatar"><button type="button" class="btn alt" data-a="avDice">🎲 Au hasard</button></div>
   <div class="avst" id="avst">${AV_ORDER.map(k => `<button type="button" data-a="avStyle" data-x="${k}" aria-label="Changer de style"><img alt="" src="${avSvg(avRandom(k))}"></button>`).join('')}</div>
   <div id="avparts" class="avparts"></div>
   <label for="cy">Ma ville</label><input id="cy" maxlength="60" placeholder="Ex. Vienne" value="${esc(c.city || '')}">
   <label>Mes centres d'intérêt</label><div class="chips" style="flex-wrap:wrap;padding-top:4px">${LIKES.map(l => `<button type="button" class="chip ${S.likes.has(l) ? 'on' : ''}" data-a="like" data-x="${l}">${l}</button>`).join('')}</div>
-  <label class="okc"><input type="checkbox" id="cj" ${c.joined ? 'checked' : ''}><span><b>Rejoindre la communauté</b><br>Facultatif. À l'ouverture, les membres pourront voir mon pseudo, mon avatar, ma ville et mes centres d'intérêt.</span></label>
+  <label class="okc"><input type="checkbox" id="cj" ${c.joined ? 'checked' : ''}><span><b>Rejoindre la communauté</b><br>Facultatif. Les membres voient mon pseudo, mon avatar, mon niveau, ma ville et mes centres d'intérêt. Le chat public est aussi visible par les visiteurs.</span></label>
   <div id="ec" class="err"></div><button class="btn big-go" data-a="saveCom">Enregistrer</button>${S.com ? '' : '<a class="btn alt" href="#accueil">Plus tard</a>'}`;
+};
+
+// ───────── Communauté : chat public, amis, messages privés ─────────
+const rpc = async (n, a) => { const { data, error } = await sb.rpc(n, a); if (error) throw new Error(error.code === 'P0001' ? error.message : 'Connexion difficile, veuillez réessayer.'); return data; };
+const avCache = new Map();
+const avOf = a => { const k = JSON.stringify(a || null); if (!avCache.has(k)) { let u; try { u = avSvg(CONFIA_AV.styles[a?.style] ? { style: a.style, opts: a.opts || {} } : { style: 'personas', opts: {} }); } catch { u = 'icon.svg'; } avCache.set(k, u); } return avCache.get(k); };
+const avImg = (a, c = '') => `<img class="cav ${c}" src="${avOf(a)}" alt="">`;
+const cTabs = on => `<div class="ctabs">${[['', 'Chat'], ['trouver', 'Trouver'], ['amis', 'Mes amis']].map(([k, l]) => `<a class="${k === on ? 'on' : ''}" href="#communaute${k ? '-' + k : ''}">${l}${k === 'amis' && S.cNews ? ` <i>${S.cNews}</i>` : ''}</a>`).join('')}<a href="#pseudo">Mon profil</a></div>`;
+const misCard = m => m ? `<a class="mis" href="#mission-${m.id}"><b>${esc(m.title)}</b><span>${esc(m.city)} · ${m.open ? eur(net(m.price)) : 'déjà prise ou passée'}</span></a>` : '';
+const cJoin = () => S.session ? `<a class="btn" style="background:#6b4eff;color:#fff" href="#pseudo">Rejoindre pour écrire</a>` : `<a class="btn" style="background:#6b4eff;color:#fff" href="#inscription">S'inscrire pour écrire</a>`;
+const chatRow = m => m.bot ? `<div class="cm bot"><span class="cav rb">🤖</span><div class="cb"><b>ConfiaBot · robot</b>${esc(m.body)}</div></div>`
+  : m.mine ? `<div class="cm me"><div class="cb">${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}${m.seen ? ' · vu' : ''}</time></div>${m.who ? `<button class="dots" data-a="msgMenu" data-x="${m.id}" aria-label="Options">⋯</button>` : ''}</div>`
+  : `<div class="cm">${m.who ? avImg(m.who.a) : ''}<div class="cb">${m.who ? `<b>${esc(m.who.p)} <span>Niv. ${m.who.lvl}</span></b>` : ''}${esc(m.body)}${misCard(m.mission)}<time>${hm(m.at)}</time></div>${S.session ? `<button class="dots" data-a="msgMenu" data-x="${m.id}" aria-label="Options">⋯</button>` : ''}</div>`;
+let chatTimer;
+// Le chat se recharge toutes les 4 secondes tant que la page est affichée
+async function chatLoop(kind, h, first) {
+  clearTimeout(chatTimer);
+  const here = () => { const r = route(); return kind === 'dm' ? r.name === 'ami' && r.id === h : r.name === 'communaute' && !r.id; };
+  if (!here()) return;
+  if (first || !document.hidden) try {
+    const d = kind === 'dm' ? await rpc('dm_read', { p_h: h }) : await rpc('chat_read'), list = kind === 'dm' ? d.list : d, el = $('#chat');
+    if (!here() || !el) return;
+    S.msgs = list; const html = list.map(chatRow).join('') || '<p class="mut" style="text-align:center;padding:30px 0">Dites bonjour 👋</p>';
+    if (html !== el._h) { const low = first || innerHeight + scrollY > document.documentElement.scrollHeight - 160; el._h = html; el.innerHTML = html; if (low) scrollTo(0, document.documentElement.scrollHeight); }
+  } catch (e) { if (first) { $('#chat').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; } }
+  chatTimer = setTimeout(() => chatLoop(kind, h), 4000);
+}
+const cBar = (kind, h = '') => `<form class="cbar" data-form="cSend" data-kind="${kind}" data-h="${h}"><input id="cmsg" maxlength="${kind === 'dm' ? 1000 : 500}" autocomplete="off" enterkeyhint="send" placeholder="Écrire un message…" aria-label="Message"><button type="submit" aria-label="Envoyer">➤</button></form>`;
+const mRow = (m, right) => `<div class="frow">${avImg(m.a)}<div><b>${esc(m.p)}</b><span>${[m.city, `Niveau ${m.lvl}`].filter(Boolean).map(esc).join(' · ')}</span>${m.likes?.length ? `<span>${m.likes.slice(0, 4).map(esc).join('  ')}</span>` : ''}</div>${right}</div>`;
+V.communaute = async tab => {
+  await loadAv();
+  const inn = !!S.com?.joined && isVerified();
+  S.cNews = inn ? (await sb.rpc('community_badge')).data || 0 : 0;
+  const head = `<div class="chead"><a href="#accueil" aria-label="Retour">←</a><b>Communauté</b></div>`;
+  if (!inn && tab) return `${head}${cTabs(tab)}<div class="lock"><h3>Réservé aux membres</h3><p>Choisissez votre pseudo et votre avatar pour vous faire des amis.</p>${cJoin()}</div>`;
+  if (tab === 'trouver') {
+    S.fCity ??= S.com.city || '';
+    const list = await rpc('members_find', { p_city: S.fCity, p_like: S.fLike || '' });
+    return `${head}${cTabs(tab)}<form data-form="cFind" class="cfind"><input id="fc" value="${esc(S.fCity)}" placeholder="Ville" aria-label="Ville" enterkeyhint="search"><button class="sm" type="submit">Chercher</button></form>
+    <div class="chips">${['', ...LIKES].map(l => `<button class="chip ${(S.fLike || '') === l ? 'on' : ''}" data-a="cLike" data-x="${l}">${l || 'Tous'}</button>`).join('')}</div>
+    ${list.map(m => mRow(m, m.link === 'ami' ? `<a class="sm mint" href="#ami-${m.h}">Écrire</a>` : m.link === 'envoyee' ? '<span class="tiny">Demandé ✓</span>' : `<button class="sm vio" data-a="fAsk" data-x="${m.h}">${m.link === 'recue' ? 'Accepter' : 'Ajouter'}</button>`)).join('') || `<p class="mut" style="padding:20px 0">Personne pour l'instant${S.fCity ? ' dans cette ville. Effacez la ville pour voir tout le monde.' : '. Partagez Confia pour agrandir la communauté !'}</p><button class="btn alt" data-a="share">Inviter des amis</button>`}`;
+  }
+  if (tab === 'amis') {
+    const [all, bl] = await Promise.all([rpc('friends_list'), rpc('my_blocks')]);
+    const rec = all.filter(m => m.link === 'recue'), fr = all.filter(m => m.link === 'ami'), env = all.filter(m => m.link === 'envoyee');
+    return `${head}${cTabs(tab)}${rec.length ? `<h3 class="sec">Demandes reçues</h3>${rec.map(m => `${mRow(m, '')}<div class="row2"><button class="btn" data-a="fAns" data-x="${m.h}" data-k="1">Accepter</button><button class="btn alt" data-a="fAns" data-x="${m.h}">Refuser</button></div>`).join('')}` : ''}
+    <h3 class="sec">Mes amis</h3>${fr.map(m => `<a class="frow" href="#ami-${m.h}">${avImg(m.a)}<div><b>${esc(m.p)}</b><span class="last">${esc(m.last || 'Dites-lui bonjour')}</span></div>${m.unread ? `<span class="nb">${m.unread}</span>` : ''}</a>`).join('') || '<p class="mut">Pas encore d\'amis. <a href="#communaute-trouver">Trouver des amis</a></p>'}
+    ${env.length ? `<h3 class="sec">Demandes envoyées</h3>${env.map(m => mRow(m, '<span class="tiny">En attente</span>')).join('')}` : ''}
+    ${bl.length ? `<h3 class="sec">Bloqués</h3>${bl.map(m => mRow(m, `<button class="sm line" data-a="cUnblock" data-x="${m.h}">Débloquer</button>`)).join('')}` : ''}`;
+  }
+  setTimeout(() => chatLoop('chat', '', true), 0);
+  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Restez respectueux, ne donnez pas vos coordonnées.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
+};
+V.ami = async h => {
+  if (!S.com?.joined) return V.communaute();
+  await loadAv();
+  const { who } = await rpc('dm_read', { p_h: h });
+  S.dm = who; setTimeout(() => chatLoop('dm', h, true), 0);
+  return `<div class="chead"><a href="#communaute-amis" aria-label="Retour">←</a>${avImg(who.a, 's')}<b>${esc(who.p)}</b><button data-a="friendMenu" data-x="${h}" aria-label="Options">⋯</button></div><div id="chat" style="padding-top:8px"><p class="mut">Chargement…</p></div>${cBar('dm', h)}`;
 };
 
 V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>Comment ça marche</h2>
@@ -911,9 +972,14 @@ V.admin = async () => {
     return `<div class="card"><b>${esc(u.last_name)}</b> ${url ? `· <a href="${esc(url)}" target="_blank" rel="noopener">voir le document</a>` : ''}
     <div class="row2" style="margin-top:10px"><button class="btn" data-a="addrOk" data-x="${u.id}">Valider</button><button class="btn red" data-a="addrKo" data-x="${u.id}">Refuser</button></div></div>`;
   }));
+  const reps = (await sb.rpc('reports_list')).data || [];
   return `<a class="back" href="#profil">← Profil</a><h2>Modération</h2>
   <h3 class="sec">Sans nouvelles depuis 24 h (${stale.length})</h3><p class="mut">Créneau passé, rien reçu de l'intervenant, pas de réponse du demandeur. L'argent reste bloqué : relancez le demandeur.</p>${stale.join('') || '<p class="mut">Personne à relancer.</p>'}
   <h3 class="sec">Litiges (${cards.length})</h3><p class="mut">L'argent reste bloqué tant que vous n'avez pas décidé.</p>${cards.join('') || '<p class="mut">Aucun litige 🎉</p>'}
+  <h3 class="sec">Communauté : signalements (${reps.length})</h3>${reps.map(r => `<div class="card"><b>${esc(r.who?.p || 'Membre')}</b> <span class="tiny">· ${{ chat: 'chat public', dm: 'message privé', membre: 'profil' }[r.kind]} · ${dt(r.at)} · ${r.total} signalement${r.total > 1 ? 's' : ''} en tout</span>
+    ${r.excerpt ? `<p style="overflow-wrap:anywhere">« ${esc(r.excerpt)} »</p>` : ''}<p class="tiny">Motif : ${esc(r.reason)}</p>
+    <div class="row2"><button class="btn alt" data-a="repClose" data-x="${r.id}" data-k="rien">Rien à faire</button><button class="btn alt" data-a="repClose" data-x="${r.id}" data-k="${r.kind === 'chat' ? 'supprimer' : 'suspendre'}">${r.kind === 'chat' ? 'Supprimer le message' : 'Suspendre 7 jours'}</button></div>
+    <div class="row2" style="margin-top:10px">${r.kind === 'chat' ? `<button class="btn red" data-a="repClose" data-x="${r.id}" data-k="suspendre">Suspendre 7 jours</button>` : `<button class="btn alt" data-a="ficheAdmin" data-x="${r.user}">Voir le compte</button>`}<button class="btn red" data-a="repClose" data-x="${r.id}" data-k="exclure">Exclure</button></div></div>`).join('') || '<p class="mut">Aucun signalement.</p>'}
   <h3 class="sec">Justificatifs de domicile (${docs.length})</h3>${docs.join('') || '<p class="mut">Rien à contrôler.</p>'}`;
 };
 
@@ -934,7 +1000,7 @@ function route() {
 }
 function navBar(cur) {
   const it = [...(S.session ? [['accueil','Accueil','M4 11l8-7 8 7v9h-5v-6H9v6H4z']] : []), ['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
-  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', score:'accueil', pseudo:'accueil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
+  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', score:'accueil', pseudo:'accueil', communaute:'accueil', ami:'accueil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
   if (!S.session) map.accueil = 'missions';
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
@@ -948,6 +1014,7 @@ async function render(scroll = false) {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
     $('#main').innerHTML = html;
+    document.body.classList.toggle('chat', r.name === 'ami' || (r.name === 'communaute' && !r.id));
     if (r.name === 'travail' || r.name === 'encours') mountMap();
     liveBar(r.name);
   } catch (e) { console.error(e); $('#main').innerHTML = `<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>`; }
@@ -1194,8 +1261,46 @@ const A = {
     if (!/^[\p{L}\p{N}_.-]{3,20}$/u.test(ps)) return err('ec', 'Pseudo : 3 à 20 lettres ou chiffres, sans espace.');
     const { error } = await sb.rpc('save_community', { p_pseudo: ps, p_city: val('cy'), p_interests: [...S.likes], p_avatar: S.av, p_joined: $('#cj').checked });
     if (error) return err('ec', error.code === 'P0001' ? error.message : 'Enregistrement impossible, veuillez réessayer.');
-    await loadMe(); toast('✓ Votre profil est enregistré'); location.hash = '#accueil';
+    await loadMe(); toast('✓ Votre profil est enregistré'); location.hash = S.com?.joined ? '#communaute' : '#accueil';
   },
+  async cSend() {
+    const f = document.querySelector('.cbar'), i = $('#cmsg'), t = i.value.trim(); if (!t) return;
+    const dm = f.dataset.kind === 'dm', h = f.dataset.h;
+    await rpc(dm ? 'dm_send' : 'chat_send', dm ? { p_h: h, p_body: t } : { p_body: t });
+    i.value = ''; i.focus(); await chatLoop(f.dataset.kind, h, true);
+  },
+  async cFind() { S.fCity = val('fc'); await render(); },
+  cLike(x) { S.fLike = x; render(); },
+  async fAsk(x) { const r = await rpc('friend_request', { p_h: x }); sheet(''); toast(r === 'ami' ? '✓ Vous êtes amis' : '✓ Demande envoyée'); if (route().id) render(); },
+  async fAns(x, e, k) { await rpc('friend_answer', { p_h: x, p_ok: !!k }); toast(k ? '✓ Vous êtes amis' : 'Demande refusée'); render(); },
+  async cUnblock(x) { await rpc('member_unblock', { p_h: x }); render(); },
+  msgMenu(x) {
+    const m = S.msgs?.find(y => y.id === +x); if (!m) return;
+    const chat = route().name === 'communaute', w = m.who;
+    if (m.mine) return sheet(`<h3>Votre message</h3><button class="btn red" data-a="msgDel" data-x="${m.id}">Supprimer</button>`);
+    sheet(`${w ? `<div class="frow" style="border:0">${avImg(w.a)}<div><b>${esc(w.p)}</b><span>${[w.city, 'Niveau ' + w.lvl].filter(Boolean).map(esc).join(' · ')}</span></div></div>` : '<h3>Message</h3>'}
+      ${w && S.com?.joined ? `<button class="btn" style="background:#6b4eff;color:#fff" data-a="fAsk" data-x="${w.h}">Ajouter en ami</button>` : ''}
+      <button class="btn alt" data-a="repAsk" data-x="${m.id}" data-k="${chat ? 'chat' : 'dm'}">Signaler ce message</button>
+      ${w ? `<button class="btn red" data-a="cBlock" data-x="${w.h}">Bloquer cette personne</button>` : ''}
+      ${S.me?.is_admin && chat ? `<button class="btn red" data-a="msgDel" data-x="${m.id}">Supprimer (modération)</button>` : ''}`);
+  },
+  async msgDel(x) { await rpc('chat_delete', { p_id: +x }); sheet(''); toast('Message supprimé'); await chatLoop('chat', '', true); },
+  repAsk(x, e, k) { sheet(`<h3>Pourquoi signaler ?</h3>${['Insulte ou harcèlement', 'Proposition sexuelle', 'Arnaque ou publicité', 'Haine ou violence', 'Autre problème'].map(r => `<button class="btn alt" data-a="repSend" data-x="${x}" data-k="${k}">${r}</button>`).join('')}`); },
+  async repSend(x, e, k, btn) { await rpc('member_report', { p_kind: k, p_ref: String(x), p_reason: btn.textContent }); sheet(''); toast('Merci. L\'équipe Confia va regarder.', 5000); },
+  async cBlock(x) { await rpc('member_block', { p_h: x }); sheet(''); toast('Personne bloquée. Vous ne vous verrez plus.', 5000); if (route().name === 'ami') location.hash = '#communaute-amis'; else render(); },
+  friendMenu(x) { sheet(`<h3>${esc(S.dm?.p || '')}</h3><button class="btn alt" data-a="repAsk" data-x="${x}" data-k="membre">Signaler cette personne</button><button class="btn red" data-a="fDel" data-x="${x}">Retirer de mes amis</button><p class="tiny">La conversation sera effacée pour vous deux.</p><button class="btn red" data-a="cBlock" data-x="${x}">Bloquer</button>`); },
+  async fDel(x) { await rpc('friend_remove', { p_h: x }); sheet(''); location.hash = '#communaute-amis'; },
+  async shareMission(x, e, k) {
+    await loadAv(); const fr = (await rpc('friends_list')).filter(m => m.link === 'ami');
+    sheet(`<h3>Partager cette mission</h3>${k ? '<p class="tiny">C\'est votre mission : votre prénom y est affiché. En la partageant, on pourra le relier à votre pseudo.</p>' : ''}<button class="btn" style="background:#6b4eff;color:#fff" data-a="shareTo" data-x="${x}">Dans le chat public</button>
+    ${fr.map(m => `<button class="btn alt" data-a="shareTo" data-x="${x}" data-k="${m.h}">À ${esc(m.p)}</button>`).join('')}`);
+  },
+  async shareTo(x, e, k) {
+    const t = 'Je partage une mission :';
+    await rpc(k ? 'dm_send' : 'chat_send', k ? { p_h: k, p_body: t, p_mission: +x } : { p_body: t, p_mission: +x });
+    sheet(''); toast('✓ Mission partagée'); location.hash = k ? '#ami-' + k : '#communaute';
+  },
+  async repClose(x, e, k) { await rpc('report_close', { p_id: +x, p_action: k }); toast('✓ C\'est fait'); render(); },
   async nudge(x) {
     const { error } = await sb.rpc('nudge_offer', { p_offer: +x });
     toast(error ? error.message : '✓ Le demandeur a été relancé par email.', 5000); render();
@@ -1403,7 +1508,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   if (e.target.dataset.pseudo) { const v = val('ps'); if (v.length < 3) return; const { data } = await sb.rpc('pseudo_free', { p: v }); if ($('#psok') && val('ps') === v) $('#psok').innerHTML = data ? '<b style="color:#1f8a55">✓ Ce pseudo est libre</b>' : '<b style="color:var(--red)">Ce pseudo n\'est pas disponible</b>'; return; }
  if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
-addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); render(true); });
+addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); clearTimeout(chatTimer); render(true); });
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (!afterLink()) render(); }), 0); });
 
 (async () => {
