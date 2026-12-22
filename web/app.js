@@ -721,8 +721,20 @@ V.profil = async () => {
   <div class="pgrid">${[
     ['#argent', 'monnaie', 'Porte-monnaie'], ['#pseudo', 'avatar', S.com ? 'Pseudo et avatar' : 'Choisir mon pseudo'], ['#notifs', 'cloche', 'Notifications'],
     ['#questionnaire', 'quiz', 'Questionnaire'], ['#motdepasse', 'cle', hasPw() ? 'Mot de passe' : 'Créer mon mot de passe', hasPw() ? '' : '!'], ['#aide', 'aide', 'Comment ça marche'],
-    ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération']] : []),
+    ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération'], ['#caisse', 'mallette', 'Caisse Confia']] : []),
   ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>`;
+};
+
+// Ce que gagne Confia : visible par l'administrateur seulement (contrôlé aussi par le serveur)
+V.caisse = async () => {
+  if (!S.me?.is_admin) return '<p style="padding:20px 0">Accès réservé.</p>';
+  const c = await rpc('admin_caisse'), quoi = { released: 'Commission', split: 'Litige partagé', cancelled: 'Annulation tardive' };
+  return `<a class="back" href="#profil">← Profil</a><h2>Caisse Confia</h2>
+  <div class="lock"><span>Gagné par Confia</span><div class="big">${eur(c.total)}</div></div>
+  <div class="card"><div class="info" style="margin-top:0"><div><span>Ce mois-ci</span><b>${eur(c.mois)}</b></div><div><span>Missions payées</span><b>${c.missions}</b></div><div><span>Argent bloqué des missions en cours</span><b>${eur(c.bloque)}</b></div></div></div>
+  <p class="tiny">Montants avant les frais de Stripe. L'argent bloqué appartient aux membres, pas à Confia.</p>
+  <h3 class="sec">Détail</h3>${c.lignes.length ? `<div class="card"><div class="info" style="margin-top:0">${c.lignes.map(l => `<div><span>${esc(l.title)}<br><span class="tiny">${quoi[l.status]} · ${eur(l.prix)} · ${l.le ? dt(l.le) : ''}</span></span><b>+ ${eur(l.gain)}</b></div>`).join('')}</div></div>` : '<p class="mut">Rien pour le moment.</p>'}
+  <a class="btn alt" href="https://dashboard.stripe.com/balance/overview" target="_blank" rel="noopener">Voir le solde réel sur Stripe</a>`;
 };
 
 V.questionnaire = async () => {
