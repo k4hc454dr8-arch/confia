@@ -615,7 +615,7 @@ V.communaute = async tab => {
     ${bl.length ? `<h3 class="sec">Bloqués</h3>${bl.map(m => mRow(m, `<button class="sm line" data-a="cUnblock" data-x="${m.h}">Débloquer</button>`)).join('')}` : ''}`;
   }
   setTimeout(() => chatLoop('chat', '', true), 0);
-  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Un message envoyé ne peut plus être supprimé. Ne donnez pas vos coordonnées.<br>Une question ? Touchez 🤖. ConfiaBot est une IA (Claude, d'Anthropic) : il lit les derniers messages du chat et peut se tromper.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
+  return `${head}${cTabs('')}<p class="tiny" style="text-align:center;margin:8px 0">Chat public, visible par tous. Un message envoyé ne peut plus être supprimé. Ne donnez pas vos coordonnées.<br>ConfiaBot 🤖 est une IA (Claude, d'Anthropic) : il lit les messages du chat, y répond et peut se tromper.</p><div id="chat" aria-live="polite"><p class="mut">Chargement…</p></div>${inn ? cBar('chat') : `<div class="cbar">${cJoin()}</div>`}`;
 };
 V.ami = async h => {
   if (!S.com?.joined) return V.communaute();
