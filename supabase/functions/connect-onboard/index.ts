@@ -38,14 +38,17 @@ Deno.serve(async (req) => {
     // Au retour de Stripe : le compte peut-il recevoir des virements ?
     if (body.check) {
       if (!accountId) return json({ payouts_enabled: false });
-      const a = await v2("GET", `/v2/core/accounts/${accountId}?include=configuration.recipient`);
+      const a = await v2("GET", `/v2/core/accounts/${accountId}?include[0]=configuration.recipient&include[1]=requirements`);
       const ok = a?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status === "active";
       await db.from("profiles_private").update({ payouts_enabled: ok }).eq("id", user.id);
-      return json({ payouts_enabled: ok });
+      // todo : reste-t-il quelque chose à remplir par la personne ? (sinon, c'est Stripe qui vérifie)
+      const todo = !ok && (a?.requirements?.entries ?? []).some((r: any) =>
+        r.awaiting_action_from === "user" && ["currently_due", "past_due"].includes(r.minimum_deadline?.status));
+      return json({ payouts_enabled: ok, todo });
     }
 
     if (!accountId) {
-      const acct = await v2("POST", "/v2/core/accounts", {
+      const base = {
         contact_email: user.email,
         display_name: [pub?.first_name, priv?.last_name].filter(Boolean).join(" ") || undefined,
         dashboard: "express",
@@ -53,7 +56,11 @@ Deno.serve(async (req) => {
         defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } },
         configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
         metadata: { user_id: user.id },
-      });
+      };
+      // Site et activité remplis d'avance : une question de moins. Si Stripe les refuse, on crée le compte sans.
+      const profile = { business_url: "https://confia-service.fr", product_description: "Services à la personne entre particuliers, réservés sur Confia (ménage, courses, bricolage, compagnie)." };
+      const acct = await v2("POST", "/v2/core/accounts", { ...base, defaults: { ...base.defaults, profile } })
+        .catch((e) => { console.error("profil prérempli refusé", e); return v2("POST", "/v2/core/accounts", base); });
       accountId = acct.id;
       await db.from("profiles_private").update({ stripe_account_id: accountId }).eq("id", user.id);
     }

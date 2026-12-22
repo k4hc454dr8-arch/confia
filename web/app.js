@@ -7,7 +7,11 @@ const sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur = c => (c / 100).toLocaleString('fr-FR', {style:'currency', currency:'EUR'}).replace(',00', '');
-const COM = .15;
+const COM = 15; // commission en %, payée sur le prix du demandeur
+// Ce que reçoit l'intervenant (prix moins commission) ; même arrondi que le serveur
+const net = c => c - Math.round(c * COM / 100);
+// L'inverse : prix à demander au demandeur pour que l'intervenant reçoive exactement n
+const gross = n => { let g = Math.round(n * 100 / (100 - COM)); while (net(g) < n) g++; while (net(g) > n) g--; return g; };
 // Types de missions, regroupés. photo = validation par photos avant/après, sinon par code.
 const GROUPS = [
   ['Maison', [['menage','Ménage'], ['repassage','Repassage / linge'], ['repas','Préparation de repas'], ['courses','Courses / livraison']]],
@@ -156,9 +160,6 @@ const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez v
   <p class="mut">Vous pouvez tout regarder en visiteur. Pour ${what}, votre identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
   <a class="btn" href="#inscription">${S.session ? 'Continuer ma vérification' : 'Créer mon compte vérifié'}</a></div>`;
 
-const split = (c, label = 'Vous recevez') => `<div class="split"><div><span>Prix de la mission</span><b>${eur(c)}</b></div>
-  <div><span>Commission Confia (15 %)</span><b>− ${eur(Math.round(c * COM))}</b></div>
-  <div class="tot"><span>${label}</span><b>${eur(c - Math.round(c * COM))}</b></div></div>`;
 
 V.missions = async () => {
   let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,missions_done,quiz)')
@@ -177,31 +178,41 @@ V.missions = async () => {
   <div class="chips">${[['all','Toutes'], ...GROUPS.flatMap(g => g[1])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
   ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
     <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
-    <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.price_cents)}</span></a>`).join('')
+    <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`).join('')
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 };
+
+// Candidature sans réponse : message d'attente, relance (2 h après l'envoi, puis une par jour) et retrait
+const nudgeAt = o => o.nudged_at ? Date.parse(o.nudged_at) + 24 * 3600000 : Date.parse(o.created_at) + 2 * 3600000;
+const waitBox = o => { const at = nudgeAt(o), can = Date.now() >= at, on = 'nudged_at' in o; // sans cette colonne, la relance n'est pas encore installée sur le serveur
+  return `<span class="badge">✓ Candidature envoyée</span>
+  ${o.missions ? `<h3 style="margin-top:8px">${esc(o.missions.title)}</h3><p class="tiny">${slot(o.missions)}</p>` : ''}
+  <p style="margin:8px 0 0"><b>Attendez la réponse du demandeur.</b><br>Vous n'avez rien à faire. Si vous êtes accepté, vous recevrez un email.</p>
+  <p class="tiny">Vous recevez : <b>${eur(net(o.price_cents))}</b>${o.nudged_at ? ` · relancé le ${dt(o.nudged_at)}` : ''}</p>
+  <div class="${on ? 'row2' : ''}" style="margin-top:10px">${on ? `<button class="btn" data-a="nudge" data-x="${o.id}" ${can ? '' : 'disabled'}>Relancer</button>` : ''}<button class="btn alt" data-a="withdraw" data-x="${o.id}">Retirer</button></div>
+  ${can || !on ? '' : `<p class="tiny" style="margin:8px 0 0">Relance possible ${new Date(at).toDateString() === new Date().toDateString() ? 'à ' + hm(at) : 'le ' + dt(at)}.</p>`}`; };
 
 V.mission = async id => {
   const { data: m } = await sb.from('missions').select('*, req:profiles!missions_requester_fkey(*)').eq('id', id).single();
   if (!m) return `<a class="back" href="#missions">← Missions</a><p>Mission introuvable.</p>`;
   const mine = S.session?.user.id === m.requester;
   let action = '';
-  if (!S.session || !isVerified()) action = need('postuler');
-  else if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
+  const postuler = `<button class="btn big-go" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Postuler</button>
+         <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre prix</button>`;
+  if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
   else if (S.me?.excluded) action = `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
   else if (S.me?.banned_until && Date.parse(S.me.banned_until) > Date.now()) action = `<div class="lock"><h3>🟨 Carton jaune</h3><p class="mut">Suite à une annulation de dernière minute ou une absence, vous pourrez proposer vos services à nouveau le ${dt(S.me.banned_until)}.</p></div>`;
-  else if (isVerified() && S.priv?.payouts_enabled && !S.priv?.location_consent_at) action = consentBox();
-  else if (!canWork()) action = `<div class="lock"><h3>Activez vos versements</h3><p class="mut">Pour être payé, ouvrez votre compte de versement sécurisé (IBAN vérifié par Stripe). C'est à faire une seule fois.</p><a class="btn" href="#versements">Activer mes versements</a></div>`;
+  else if (!S.session || !isVerified()) action = postuler;
   else {
     const [{ data: o }, { data: busy }] = await Promise.all([
       sb.from('offers').select('*').eq('mission_id', id).eq('worker', S.session.user.id).maybeSingle(),
       sb.from('jobs').select('missions(title, slot_start, slot_end)').eq('worker', S.session.user.id).in('status', ['awaiting_payment', 'paid'])]);
     const gap = 20 * 60000, clash = (busy || []).map(b => b.missions).find(b => Date.parse(b.slot_start) < Date.parse(m.slot_end) + gap && Date.parse(b.slot_end) > Date.parse(m.slot_start) - gap);
     action = !o && clash ? `<div class="lock"><h3>Créneau déjà pris</h3><p class="mut">Vous avez déjà la mission « ${esc(clash.title)} » (${slot(clash)}). Une seule mission à la fois, avec au moins 20 minutes libres entre deux missions.</p></div>`
-      : o ? `<div class="card"><b>${{pending:'Candidature envoyée',accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Votre prix : ${eur(o.price_cents)}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
-      : `<button class="btn" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Accepter à ${eur(m.price_cents)}</button>
-         <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre prix</button>`;
+      : o?.status === 'pending' ? `<div class="card">${waitBox(o)}</div>`
+      : o ? `<div class="card"><b>${{accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Vous recevez : ${eur(net(o.price_cents))}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
+      : postuler;
   }
   return `<a class="back" href="#missions">← Missions</a>
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
@@ -214,7 +225,7 @@ V.mission = async id => {
   <div class="info"><div><span>Lieu</span><b>${esc(m.city)}<br><span class="tiny">adresse exacte après paiement</span></b></div>
     <div><span>Créneau</span><b>${slot(m)}</b></div>
     <div><span>Validation</span><b>${byPhoto(m.category) ? 'Photos avant / après' : 'Code à saisir pendant le créneau'}</b></div></div>
-  ${mine ? '' : split(m.price_cents)}
+  <div class="prix"><span>${mine ? 'Vous payez' : 'Vous recevez'}</span><b>${eur(mine ? m.price_cents : net(m.price_cents))}</b></div>
   ${action}`;
 };
 
@@ -299,7 +310,7 @@ V.inscription = async () => {
   const ad = S.priv?.address_status, p = pct(S.me);
   if (p >= 100) return `<h2>Profil complet ✓</h2><p class="mut">Votre profil est complété à 100 % : vous avez le maximum de visibilité. Les autres utilisateurs voient sur votre fiche votre identité vérifiée, vos avis et vos réponses.</p>
     <div class="card"><span class="mut">Profil complété</span><div class="big">100 %</div><div class="bar" style="margin-top:10px"><i style="width:100%"></i></div></div>
-    <a class="btn" href="#missions">Voir les missions</a><a class="btn alt" href="#publier">Publier une demande</a><a class="btn alt" href="#versements">Mes versements</a><a class="btn alt" href="#questionnaire">Modifier mon questionnaire</a>`;
+    <a class="btn" href="#missions">Voir les missions</a><a class="btn alt" href="#publier">Publier une demande</a><a class="btn alt" href="#versements">Recevoir mon argent</a><a class="btn alt" href="#questionnaire">Modifier mon questionnaire</a>`;
   return `<h2>Compte vérifié ✓</h2><p class="mut">Votre compte est actif : vous pouvez dès maintenant publier des demandes et postuler. Les 30 % restants (le questionnaire) améliorent votre visibilité : ceux qui acceptent vos demandes ou vos services voient vos réponses sur votre fiche et savent à qui ils ont affaire.</p>
     <div class="card"><span class="mut">Profil complété</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div></div>
     <div class="card"><b>Adresse et justificatif de domicile${ad === 'ok' || ad === 'pending' ? '' : ' · +20 %'}</b>
@@ -309,22 +320,62 @@ V.inscription = async () => {
     <label for="dom">Justificatif de domicile (facture ou avis d'imposition de moins de 3 mois)</label><input id="dom" type="file" accept="image/*,application/pdf">`}
     <div id="e4" class="err"></div><button class="btn mint" data-a="sendAddress">Enregistrer</button></div>
     <a class="btn" href="#questionnaire">Questionnaire · +30 % de visibilité</a>
-    <a class="btn alt" href="#versements">Activer mes versements (pour être payé)</a>
+    <a class="btn alt" href="#versements">Ajouter mon compte bancaire (pour être payé)</a>
     <a class="btn alt" href="#missions">Voir les missions</a>`;
 };
 
+// Recevoir son argent : une seule chose par écran, puis retour à la mission choisie
+const WANT = 'confia_mission';
+const wantGet = () => { try { return localStorage.getItem(WANT); } catch { return null; } };
+const wantSet = v => { try { v ? localStorage.setItem(WANT, v) : localStorage.removeItem(WANT); } catch {} };
+const steps2 = (n, t) => `<div class="steps" style="grid-template-columns:1fr 1fr">${[1, 2].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div><p class="tiny">Étape ${n} sur 2 · ${t}</p>`;
+let payTimer;
+// Stripe met parfois quelques secondes à confirmer : on revérifie tout seul
+function watchPayouts(todo, n = 0) {
+  clearTimeout(payTimer);
+  if (n >= 20) return;
+  payTimer = setTimeout(async () => {
+    if (route().name !== 'versements') return;
+    let r = {}; try { r = await fn('connect-onboard', { check: true }); } catch {}
+    if (route().name !== 'versements') return;
+    if (r.payouts_enabled || (r.todo ?? todo) !== todo) return render();
+    watchPayouts(todo, n + 1);
+  }, 4000);
+}
 V.versements = async () => {
   if (!isVerified()) return need('être payé');
-  if (S.priv?.stripe_account_id && !S.priv?.payouts_enabled) {
-    try { const r = await fn('connect-onboard', { check: true }); if (r.payouts_enabled) S.priv.payouts_enabled = true; } catch {}
+  let todo = true;
+  const started = !!S.priv?.stripe_account_id;
+  if (started && !S.priv?.payouts_enabled) {
+    try { const r = await fn('connect-onboard', { check: true }); if (r.payouts_enabled) S.priv.payouts_enabled = true; todo = r.todo !== false; } catch {}
+    if (!S.priv.payouts_enabled) watchPayouts(todo);
   }
-  return `<h2>Mes versements</h2>
-  <p class="mut">Votre argent est versé sur votre compte bancaire par Stripe, notre prestataire de paiement. Stripe vérifie votre IBAN une seule fois.</p>
-  <div class="card"><b>${S.priv?.payouts_enabled ? '✓ Versements actifs' : S.priv?.stripe_account_id ? 'Configuration à terminer' : 'Pas encore activé'}</b></div>
-  <button class="btn" data-a="connect">${S.priv?.payouts_enabled ? 'Modifier mes informations' : 'Activer mes versements'}</button>
-  ${S.priv?.location_consent_at ? `<div class="card"><b>📍 Partage de position : accepté</b><p class="tiny">Actif seulement de 10 min avant le début jusqu'à la fin de chaque mission.</p><button class="btn alt" data-a="revokeLoc">Retirer mon accord</button></div>` : consentBox()}
-  <p class="tiny" style="margin-top:14px">Si vous faites des missions régulièrement, vous devez avoir un statut (micro-entrepreneur par exemple) et déclarer ces revenus.</p>`;
+  const back = `<a class="back" href="#profil">← Profil</a>`;
+  if (!S.priv?.payouts_enabled) {
+    if (started && !todo) return `${back}${steps2(1, 'votre compte bancaire')}<h2>Vérification en cours…</h2>
+      <div class="card"><div class="live" style="margin-top:0"><span class="dot"></span> Patientez, ne fermez pas cette page</div><p class="tiny">Vos informations sont bien envoyées. La page se met à jour toute seule, en général en moins d'une minute.</p></div>`;
+    return `${back}${steps2(1, 'votre compte bancaire')}<h2>${started ? 'Il manque des informations' : 'Où envoyer votre argent ?'}</h2>
+      <p>${started ? "Votre inscription chez Stripe n'est pas finie. Touchez le bouton pour reprendre là où vous vous êtes arrêté." : 'Indiquez votre compte bancaire pour être payé après chaque mission. <b>À faire une seule fois.</b>'}</p>
+      <div class="card"><b>Préparez :</b><p style="margin:6px 0 0">• votre IBAN (sur votre RIB ou l'appli de votre banque)<br>• votre téléphone, pour recevoir un code par SMS</p></div>
+      <button class="btn big-go" data-a="connect">${started ? 'Reprendre' : 'Continuer'}</button>
+      <p class="tiny">Une page sécurisée de Stripe, notre prestataire de paiement, va s'ouvrir. Vous reviendrez ensuite ici. Confia ne voit jamais votre IBAN.</p>`;
+  }
+  if (!S.priv?.location_consent_at) return `${back}${steps2(2, 'votre position')}<h2>Dernière étape</h2><p>✓ Votre compte bancaire est enregistré.</p>${consentBox()}`;
+  const w = wantGet();
+  return `${back}<h2>Tout est prêt ✓</h2><p>Vous pouvez postuler aux missions et recevoir votre argent.</p>
+  <a class="btn big-go" href="#${w ? 'mission-' + esc(w) : 'missions'}">${w ? 'Revenir à la mission' : 'Voir les missions'}</a>
+  <div class="card"><b>✓ Compte bancaire enregistré</b><button class="btn alt" data-a="connect">Modifier</button></div>
+  <div class="card"><b>✓ Partage de position accepté</b><p class="tiny">Actif seulement de 10 min avant le début jusqu'à la fin de chaque mission.</p><button class="btn alt" data-a="revokeLoc">Retirer mon accord</button></div>
+  <p class="tiny" style="margin-top:14px">Si vous faites des missions régulièrement, vous devez avoir un statut (micro-entrepreneur par exemple) et déclarer ces revenus. <a href="#aide">Prix, commission et règles</a></p>`;
 };
+
+// Comment ça marche : prix, commission et règles, en clair
+V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>Comment ça marche</h2>
+  <div class="card"><h3>Prix et commission</h3><p>Le demandeur fixe le prix de la mission. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste.</p>
+  <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
+  <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il est versé une fois la mission validée.</p></div>
+  <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé.</p></div>
+  <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune, le compte est exclu.</p></div>`;
 
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
@@ -337,14 +388,15 @@ V.profil = async () => {
     ['Naissance', S.priv?.birth_city ? `${esc(S.priv.birth_city)} (${esc(S.priv.birth_country || '')})` : '—'],
     ["Pièce d'identité + selfie", S.me?.id_verified ? '✓' : 'à faire'],
     ['Justificatif de domicile', {ok:'✓', pending:'en contrôle', rejected:'refusé', none:'à faire'}[ad] || 'à faire'],
-    ['Versements', S.priv?.payouts_enabled ? '✓' : 'non activés'],
+    ['Compte bancaire', S.priv?.payouts_enabled ? '✓' : 'à ajouter pour être payé'],
     ['Partage de position', S.priv?.location_consent_at ? '✓ accepté' : 'non accepté'],
     ['Questionnaire', `${nAns(S.me?.quiz)} / ${nTot(S.me?.quiz)}`],
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
   ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
   <a class="btn ${p >= 100 ? 'alt' : 'mint'}" href="#questionnaire">${p >= 100 ? 'Modifier mon questionnaire' : nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a></div>
-  <a class="btn alt" href="#versements">Mes versements</a>
+  <a class="btn alt" href="#versements">Recevoir mon argent</a>
+  <a class="btn alt" href="#aide">Comment ça marche</a>
   ${S.me?.is_admin ? '<a class="btn alt" href="#admin">Espace modération</a>' : ''}
   <button class="btn red" data-a="logout">Se déconnecter</button>`;
 };
@@ -361,22 +413,46 @@ V.questionnaire = async () => {
     <textarea data-q="${x.key}" placeholder="Vos mots (facultatif)" aria-label="${esc(x.t)}">${esc(a.t)}</textarea></div>`; }).join('') + '<button class="btn" data-a="saveQuiz">Enregistrer</button>'}`;
 };
 
+// Exemples affichés selon la sous-catégorie choisie : [titre, description]
+const EX = {
+  menage: ['Ménage d\'un appartement', 'Ex. 60 m² : cuisine, salon, une chambre. Produits et aspirateur sur place.'],
+  repassage: ['Repassage de linge', 'Ex. une vingtaine de vêtements. Fer et table sur place.'],
+  repas: ['Préparer des repas', 'Ex. trois repas pour deux personnes, sans sel. Ingrédients sur place.'],
+  courses: ['Faire mes courses', 'Ex. supermarché du quartier, une dizaine d\'articles, 2e étage avec ascenseur.'],
+  bricolage: ['Fixer deux étagères', 'Ex. deux étagères sur un mur en placo. Chevilles fournies, perceuse à apporter.'],
+  peinture: ['Repeindre une chambre', 'Ex. 12 m², murs en blanc, deux couches. Peinture fournie.'],
+  montage: ['Monter une armoire', 'Ex. armoire 2 portes, notice et vis fournies.'],
+  demenagement: ['Aide pour porter des cartons', 'Ex. 20 cartons et un canapé, 3e étage sans ascenseur. Camion sur place.'],
+  jardin: ['Tondre la pelouse', 'Ex. 200 m², tondeuse sur place, déchets à mettre en sac.'],
+  compagnie: ['Tenir compagnie', 'Ex. discuter et jouer aux cartes avec ma mère.'],
+  sortie: ['Balade au parc', 'Ex. une heure de marche tranquille, avec une canne.'],
+  rdv: ['M\'accompagner à un rendez-vous', 'Ex. aller-retour à pied, 15 minutes de marche, attente sur place.'],
+  animaux: ['Promener mon chien', 'Ex. petit chien calme, 45 minutes dans le quartier.'],
+  info: ['Aide pour mon téléphone', 'Ex. installer une application et transférer mes photos.'],
+  administratif: ['Remplir un dossier', 'Ex. m\'aider à remplir un formulaire et à classer mes papiers.'],
+  cours: ['Cours de maths niveau collège', 'Ex. une heure sur les fractions, à domicile.'],
+  autre: ['Votre besoin en quelques mots', 'Ce qu\'il faut faire, le matériel fourni, l\'accès…'],
+};
 V.publier = async () => {
   if (S.me?.excluded) return `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
-  <label for="pc">Catégorie</label><select id="pc">${GROUPS.map(([g, items]) => `<optgroup label="${g}">${items.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</optgroup>`).join('')}</select>
-  <p class="tiny">Soins médicaux, garde d'enfants et conduite de personnes ne sont pas proposés : ce sont des métiers réglementés.</p>
-  <label for="pt">Titre</label><input id="pt" maxlength="90" placeholder="Ex. Monter une armoire 2 portes">
-  <label for="pd">Description précise</label><textarea id="pd" maxlength="2000" placeholder="Ce qu'il faut faire, le matériel fourni, l'accès…"></textarea>
-  <label for="pp">Votre prix (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60">
+  <label>1. Quel type d'aide ?</label>
+  <div class="choix" id="pg">${GROUPS.map(([g], i) => `<button data-a="pickGroup" data-x="${i}">${g}</button>`).join('')}</div>
+  <div id="psub"></div><input type="hidden" id="pc">
+  <div id="prest" hidden>
+  <p class="card" id="pval" style="font-size:14px"></p>
+  <label for="pt">Titre</label><input id="pt" maxlength="90">
+  <label for="pd">Décrivez la mission</label><textarea id="pd" maxlength="2000"></textarea>
+  <div class="ask" style="margin-top:16px"><b>Avant de fixer votre prix</b><br>Confia prélève une commission de ${COM} % sur ce montant. L'intervenant reçoit le reste.</div>
+  <label for="pp">Prix que vous payez (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60"><p class="tiny" id="pnet" style="margin:6px 0 0"></p>
   <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e">
   <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address" value="${esc(S.priv?.postal_address || '')}">
   <label for="pda">Date</label><input id="pda" type="date" value="${d}">
   <div class="row2"><div><label for="ps">Début</label><input id="ps" type="time" value="10:00"></div><div><label for="pe">Fin</label><input id="pe" type="time" value="12:00"></div></div>
   <label for="ph">Photos (facultatif, 4 max)</label><input id="ph" type="file" accept="image/*" multiple>
-  <div id="ep" class="err"></div><button class="btn" data-a="publish">Publier</button>`;
+  <div id="ep" class="err"></div><button class="btn" data-a="publish">Publier</button></div>`;
 };
 
 const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée — à réaliser', in_review:'En attente de validation', disputed:'Litige — arbitrage en cours', released:'Terminée — paiement versé', refunded:'Remboursée au demandeur', split:'Partagée 50/50', cancelled:'Annulée'};
@@ -402,12 +478,12 @@ V.suivi = async () => {
 
   const badge = s => `<span class="badge ${s === 'disputed' ? 'r' : ['released','paid'].includes(s) ? '' : 'o'}">${JST[s]}</span>`;
   const workCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.req_p)}<h3>${esc(j.missions.title)}</h3></div>
-    <p class="tiny">${nm(j.req_p)} · ${starTxt(j.req_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.req_p)}
+    <p class="tiny">${nm(j.req_p)} · ${starTxt(j.req_p)} · ${slot(j.missions)} · vous recevez ${eur(j.price_cents - j.fee_cents)}</p>${ficheLink(j.req_p)}
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : 'Mission annulée.'}</p>` : ''}
     ${j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
-    ${['released'].includes(j.status) ? split(j.price_cents, 'Versé sur votre compte') : ''}${rateBtn(j, j.req_p)}
+    ${j.status === 'released' ? `<div class="prix"><span>Versé sur votre compte</span><b>${eur(j.price_cents - j.fee_cents)}</b></div>` : ''}${rateBtn(j, j.req_p)}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.worker_p)}<h3>${esc(j.missions.title)}</h3></div>
     <p class="tiny">${nm(j.worker_p)} · ${starTxt(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.worker_p)}
@@ -433,7 +509,7 @@ V.suivi = async () => {
 
   return `<h2 class="sec">Missions que je fais</h2>
   ${work.map(workCard).join('')}
-  ${(offers.data || []).map(o => `<div class="card"><span class="badge o">${o.status === 'pending' ? 'Candidature envoyée' : 'Refusée'}</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">Votre prix : ${eur(o.price_cents)}</p>${o.status === 'pending' ? `<button class="btn alt" data-a="withdraw" data-x="${o.id}">Retirer</button>` : ''}</div>`).join('')}
+  ${(offers.data || []).map(o => o.status === 'pending' ? `<div class="card">${waitBox(o)}</div>` : `<div class="card"><span class="badge o">Refusée</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">Le demandeur a choisi une autre personne ou refusé. D'autres missions vous attendent.</p></div>`).join('')}
   ${!work.length && !offers.data?.length ? '<p class="mut">Proposez vos services sur une mission, elle apparaîtra ici.</p>' : ''}
   <h2 class="sec">Mes demandes</h2>
   ${(myMissions.data || []).map(openCard).join('')}${asked.map(askCard).join('')}
@@ -678,7 +754,7 @@ function route() {
 }
 function navBar(cur) {
   const it = [['missions','Missions','M4 6h16M4 12h16M4 18h10'], ['publier','Publier','M12 5v14M5 12h14'], ['suivi','Suivi','M4 13l4 4L20 5'], ['profil','Profil','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6']];
-  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', travail:'suivi', encours:'suivi'};
+  const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', travail:'suivi', encours:'suivi'};
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}"><svg viewBox="0 0 44 24" aria-hidden="true"><g transform="translate(10 0)"><path d="${d}"/></g></svg>${l}</a>`).join('');
   $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm" href="#inscription">S'inscrire</a>`;
@@ -823,7 +899,7 @@ const A = {
     if (okLoc !== true) return toast('Position introuvable. Activez la localisation du téléphone et réessayez.', 7000);
     const { error } = await sb.from('profiles_private').update({ location_consent_at: new Date().toISOString() }).eq('id', S.session.user.id);
     if (error) return toast('Enregistrement impossible, veuillez réessayer.');
-    S.priv.location_consent_at = new Date().toISOString(); toast('✓ Partage de position accepté'); render();
+    S.priv.location_consent_at = new Date().toISOString(); sheet(''); toast('✓ Partage de position accepté'); render();
   },
   async revokeLoc() {
     await sb.from('profiles_private').update({ location_consent_at: null }).eq('id', S.session.user.id);
@@ -841,6 +917,7 @@ const A = {
   async qrole(x) { const q = S.me.quiz = S.me.quiz || {}; q.role = x; await saveQuiz(); render(); },
 
   async publish() {
+    if (!val('pc')) return toast("Choisissez d'abord un type d'aide.");
     const t = val('pt'), d = val('pd'), p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
     const start = new Date(`${val('pda')}T${val('ps')}`), end = new Date(`${val('pda')}T${val('pe')}`);
     if (t.length < 5) return err('ep', 'Titre trop court.');
@@ -869,23 +946,49 @@ const A = {
     toast('Demande publiée.'); location.hash = `#mission-${m.id}`;
   },
 
+  // Avant de postuler : on dit simplement ce qu'il manque, et on y emmène
+  ready(x) {
+    if (!isVerified()) { sheet(`<h3>${S.session ? 'Terminez votre inscription' : 'Créez votre compte'}</h3><p>Pour postuler, votre identité doit être vérifiée.</p><a class="btn big-go" href="#inscription">Continuer</a>`); return false; }
+    if (!S.priv?.payouts_enabled) { wantSet(x); sheet(`<h3>Ajoutez votre compte bancaire</h3><p>Pour postuler à une mission, il faut d'abord indiquer où recevoir votre argent. <b>Sans cela, vous ne pourrez pas être payé.</b></p><p class="tiny">À faire une seule fois. Vous reviendrez ensuite à cette mission.</p><a class="btn big-go" href="#versements">Continuer</a>`); return false; }
+    if (!S.priv?.location_consent_at) { wantSet(x); sheet(consentBox()); return false; }
+    return true;
+  },
   async apply(x, e, k) {
+    if (!A.ready(x)) return;
     const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: +k });
     if (error) return toast(/créneau/.test(error.message) ? error.message : 'Candidature impossible.', 6000);
-    toast('Candidature envoyée au demandeur.'); render();
+    wantSet(null); toast('✓ Candidature envoyée au demandeur.'); render();
   },
   counter(x, e, k) {
-    sheet(`<h3>Proposer un autre prix</h3><p class="mut">Prix demandé : ${eur(+k)}. Le demandeur pourra accepter ou refuser.</p>
-    <label for="cp">Votre prix (€)</label><input id="cp" type="number" inputmode="decimal" min="5" value="${+k / 100}">
+    if (!A.ready(x)) return;
+    sheet(`<h3>Proposer un autre prix</h3><p class="mut">Prix actuel : vous recevez ${eur(net(+k))}. Le demandeur pourra accepter ou refuser.</p>
+    <label for="cp">Combien voulez-vous recevoir ? (€)</label><input id="cp" type="number" inputmode="decimal" value="${net(+k) / 100}">
     <label for="cm">Message (facultatif)</label><textarea id="cm" maxlength="500" placeholder="Ex. Il faut 3 couches vu l'état des murs."></textarea>
     <div id="ecp" class="err"></div><button class="btn" data-a="sendCounter" data-x="${x}">Envoyer la proposition</button>`);
   },
   async sendCounter(x) {
-    const p = Math.round(parseFloat(val('cp').replace(',', '.')) * 100);
-    if (!(p >= 500)) return err('ecp', 'Prix minimum : 5 €.');
-    const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: p, message: val('cm') || null });
+    const n = Math.round(parseFloat(val('cp').replace(',', '.')) * 100);
+    if (!(n >= net(500))) return err('ecp', `Minimum : ${eur(net(500))}.`);
+    const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: gross(n), message: val('cm') || null });
     if (error) return err('ecp', /créneau/.test(error.message) ? error.message : 'Proposition impossible.');
-    sheet(''); toast(`Proposition de ${eur(p)} envoyée.`); render();
+    wantSet(null); sheet(''); toast(`✓ Proposition envoyée : vous recevrez ${eur(n)} si elle est acceptée.`, 5000); render();
+  },
+  async nudge(x) {
+    const { error } = await sb.rpc('nudge_offer', { p_offer: +x });
+    toast(error ? error.message : '✓ Le demandeur a été relancé par email.', 5000); render();
+  },
+  pickGroup(x, e, k, btn) {
+    document.querySelectorAll('#pg button').forEach(b => b.classList.toggle('on', b === btn));
+    $('#pc').value = ''; $('#prest').hidden = true;
+    const subs = GROUPS[+x][1];
+    $('#psub').innerHTML = subs.length < 2 ? '' : `<label>2. Plus précisément ?</label><div class="choix">${subs.map(([c, l]) => `<button data-a="pickCat" data-x="${c}">${l}</button>`).join('')}</div>`;
+    if (subs.length < 2) A.pickCat(subs[0][0]);
+  },
+  pickCat(x, e, k, btn) {
+    document.querySelectorAll('#psub button').forEach(b => b.classList.toggle('on', b === btn));
+    $('#pc').value = x; $('#prest').hidden = false;
+    $('#pt').placeholder = 'Ex. ' + EX[x][0]; $('#pd').placeholder = EX[x][1];
+    $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous vérifiez, puis vous validez." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
   },
   async withdraw(x) { await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); render(); },
   async acceptOffer(x) {
@@ -1060,16 +1163,18 @@ async function sendProof(input) {
 // ───────── Écouteurs ─────────
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
+  const link = e.target.closest('a[href]'); if (link && b !== link && b.contains(link)) return; // un lien dans une fenêtre doit s'ouvrir
   const f = A[b.dataset.a]; if (!f) return;
   e.preventDefault();
   busy(b.tagName === 'BUTTON' ? b : null, () => f(b.dataset.x, e, b.dataset.k, b));
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'pp') { const c = Math.round(parseFloat(e.target.value.replace(',', '.')) * 100); $('#pnet').innerHTML = c >= 500 ? `Vous payez <b>${eur(c)}</b>, l'intervenant reçoit <b>${eur(net(c))}</b>.` : ''; return; }
   const q = e.target.dataset.q; if (q === undefined || !S.me) return;
   const quiz = S.me.quiz = S.me.quiz || {}; (quiz[q] = quiz[q] || { c: [], t: '' }).t = e.target.value; updPct(); saveQuizSoon();
 });
 document.addEventListener('change', e => { if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
-addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); render(true); });
+addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); render(true); });
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) regSet(null); if (ev === 'SIGNED_IN' && !route().id && location.hash.includes('access_token')) location.hash = '#inscription'; render(); }), 0); });
 
 (async () => {
