@@ -694,7 +694,8 @@ V.profil = async () => {
   const p = pct(S.me), ad = S.priv?.address_status, tm = await loadTeam();
   return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
   <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
-  <div class="info">${[
+  <button type="button" class="foldb" data-a="fold" aria-expanded="${!!S.fold}" aria-controls="pdet"><span>${S.fold ? 'Masquer le détail' : 'Voir le détail'}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+  <div class="fold" id="pdet" ${S.fold ? '' : 'aria-hidden="true"'}><div class="info">${[
     ['Email confirmé', '✓'],
     ['Mobile', S.priv?.phone ? '✓' : 'à ajouter'],
     ['Naissance', S.priv?.birth_city ? `${esc(S.priv.birth_city)} (${esc(S.priv.birth_country || '')})` : '—'],
@@ -706,7 +707,7 @@ V.profil = async () => {
     ['Points', (S.me?.score || 0).toLocaleString('fr-FR')],
     ['Pseudo', S.com ? esc(S.com.pseudo) : 'à choisir'],
     ['Cartons', S.me?.excluded ? '🟥 exclu définitivement' : S.me?.yellow_cards ? `🟨 × ${S.me.yellow_cards} (au 2e : exclusion)` : 'aucun'],
-  ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+  ].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div></div>
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
   ${p >= 100 ? '' : `<a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a>`}</div>
   <div class="pgrid">${[
@@ -1292,6 +1293,11 @@ const A = {
   },
   async notifTest() { await rpc('push_test'); toast('Essai envoyé : il arrive dans quelques secondes.', 5000); },
   async notifOff() { const s = await pushSub(); if (s) { await rpc('push_drop', { p_endpoint: s.endpoint }); await s.unsubscribe(); } try { localStorage.setItem('sansNotif', '1'); } catch {} toast('Notifications désactivées sur ce téléphone'); await render(); },
+  fold(x, e, k, btn) {
+    S.fold = !S.fold; btn.setAttribute('aria-expanded', S.fold);
+    btn.firstElementChild.textContent = S.fold ? 'Masquer le détail' : 'Voir le détail';
+    S.fold ? $('#pdet').removeAttribute('aria-hidden') : $('#pdet').setAttribute('aria-hidden', 'true');
+  },
   logoutAsk() { sheet('<h3>Se déconnecter ?</h3><p>Il faudra votre email et votre mot de passe pour revenir.</p><button class="btn red" data-a="logout">Oui, me déconnecter</button>'); },
   async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut({ scope: 'local' }); // ce téléphone seulement, pas les autres
     SEEN.clear(); location.hash = '#accueil'; await reload(); },

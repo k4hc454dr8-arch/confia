@@ -231,3 +231,6 @@ nav .i3{width:34px;height:34px;opacity:.62;transition:transform .15s,opacity .15
 .wait i{display:block;height:96px;margin-top:16px;border-radius:22px;background:var(--card);opacity:.55;animation:pulse 1.2s infinite}.wait i:first-child{height:34px;width:60%}
 .sheet{animation:monte .22s cubic-bezier(.2,.8,.3,1)}@keyframes monte{from{transform:translateY(60px);opacity:.4}}
 .btn:disabled{animation:pulse 1s infinite}
+.foldb{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;margin-top:10px;padding:0 2px;border:0;background:none;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.foldb svg{width:34px;height:34px;padding:7px;border-radius:50%;background:linear-gradient(180deg,#8468ff,#5230f0);box-shadow:0 3px 0 #331aa8;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s}.foldb[aria-expanded=true] svg{transform:rotate(180deg);box-shadow:0 -3px 0 #331aa8}
+.fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows .28s ease}.fold[aria-hidden=true]{grid-template-rows:0fr}.fold>.info{overflow:hidden;min-height:0;margin-top:0}.fold[aria-hidden=true]>.info{visibility:hidden;transition:visibility 0s .28s}
