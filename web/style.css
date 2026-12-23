@@ -266,3 +266,5 @@ nav a.on{color:light-dark(#002a3d,#ffffff)}
 .btn.big-go{box-shadow:0 1px 0 #ffffff66 inset,0 8px 0 #06532d,0 14px 22px #0a7b4340}
 .btn.red{box-shadow:0 1px 0 #ffffff59 inset,0 8px 0 #85081f,0 12px 20px #bf153340}
 .com{margin-top:14px}
+.todo{background:#ffe08a;color:#4d3a05;padding:1px 6px;border-radius:6px;font-weight:600}.lnav{margin:-6px 0 10px}.lnav a{color:var(--acc)}
+.accept{display:flex;gap:12px;align-items:flex-start;margin:16px 0 0;font-size:15px;line-height:1.4}.accept input{width:26px;height:26px;min-height:0;flex:none;margin:0;accent-color:#12b562}.accept a{color:var(--acc)}

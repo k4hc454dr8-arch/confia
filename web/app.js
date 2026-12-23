@@ -372,6 +372,7 @@ V.inscription = async () => {
     <div class="photo-pick">${r.photo ? `<img id="regimg" class="av-xl" src="${r.photo}" alt="Votre photo">` : '<span id="regimg" class="av-xl">👤</span>'}
     <div><p class="tiny" style="margin:0">Mettez-vous en valeur : une photo nette de votre visage, depuis vos fichiers ou prise maintenant.</p>
     <label class="btn alt" for="regf" style="margin:8px 0 0">${r.photo ? 'Changer la photo' : 'Ajouter une photo'}</label><input id="regf" type="file" accept="image/*" hidden data-regphoto="1"></div></div>
+    <label class="accept"><input type="checkbox" id="ok3" ${r.ok ? 'checked' : ''}><span>J'ai lu et j'accepte les <a href="#cgu">conditions d'utilisation</a> et la <a href="#confidentialite">politique de confidentialité</a>.</span></label>
     <div id="e3" class="err"></div><button class="btn" data-a="regStart">Valider et vérifier mon identité</button>
     <p class="tiny">Ensuite : pièce d'identité + selfie (Stripe Identity), votre adresse avec un justificatif, puis l'email de connexion.</p>
     <a class="btn alt" href="#connexion">J'ai déjà un compte</a>`;
@@ -479,7 +480,7 @@ V.argent = async () => {
     : w.available < 100 && w.instant_fee ? `<p class="tiny">Virement classique gratuit${w.next ? ` à partir du ${day(w.next)}` : ' bientôt disponible'}.</p>`
     : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
   ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
-  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Virez-le dans les 90 jours. <a href="#versements">Changer de compte bancaire</a></p>`;
+  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Virez-le dans les 90 jours. <a href="#versements">Changer de compte bancaire</a> Les sommes que vous recevez sont un revenu : c'est à vous de le déclarer, auprès de <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et de <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p>`;
 };
 
 // ───────── Score ─────────
@@ -696,7 +697,96 @@ V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'
   <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
   <div class="card"><h3>Points et classement</h3><p>À date égale, les demandes des personnes qui ont le plus de points s'affichent en premier. Le demandeur voit aussi en premier les candidats qui ont le plus de points. La note en étoiles reste toujours affichée.</p>${SCORE_RULES}</div>
   <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune, le compte est exclu.</p></div>
-  <p class="tiny" style="margin-top:16px">Avatars : Pablo Stanley, Zoish, Lisa Wischofsky, Draftbit et Ashley Seo (CC BY 4.0 pour ces trois derniers), avec DiceBear.</p>`;
+  <p class="tiny" style="margin-top:16px"><a href="#cgu">Conditions d'utilisation</a> · <a href="#confidentialite">Confidentialité</a> · <a href="#mentions">Mentions légales</a></p>
+  <p class="tiny">Avatars : Pablo Stanley, Zoish, Lisa Wischofsky, Draftbit et Ashley Seo (CC BY 4.0 pour ces trois derniers), avec DiceBear.</p>`;
+
+// ───────── Pages légales ─────────
+const ED = '<span class="todo">[à compléter : nom de l\'éditeur]</span>';
+const SIRET = '<span class="todo">[à compléter : numéro SIRET]</span>';
+const ADR = '<span class="todo">[à compléter : adresse de l\'entreprise]</span>';
+const MAIL = '<span class="todo">[à compléter : adresse email de contact]</span>';
+const legalNav = cur => `<p class="tiny lnav">${[['cgu', 'Conditions'], ['confidentialite', 'Confidentialité'], ['mentions', 'Mentions légales']].map(([h, t]) => h === cur ? `<b>${t}</b>` : `<a href="#${h}">${t}</a>`).join(' · ')}</p>`;
+const legalHead = (t, cur) => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>${t}</h2>${legalNav(cur)}<p class="tiny mut">Dernière mise à jour : 23 décembre 2026.</p>`;
+
+V.mentions = async () => `${legalHead('Mentions légales', 'mentions')}
+<div class="card"><h3>Éditeur du site</h3><p>Le site confia-service.fr et l'application Confia sont édités par ${ED}, ${ADR}.<br>Numéro SIRET : ${SIRET}.<br>Directeur de la publication : ${ED}.<br>Contact : ${MAIL}.</p>
+<p class="tiny">Confia n'est pas une entreprise de services à la personne : c'est une plateforme qui met en relation des particuliers.</p></div>
+<div class="card"><h3>Hébergement</h3>
+<p><b>Site</b> — GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis.</p>
+<p><b>Comptes, missions et messages</b> — Supabase, Inc., 970 Toa Payoh North, Singapour, sur des serveurs situés en Irlande (Amazon Web Services, région eu-west-1).</p></div>
+<div class="card"><h3>Prestataires</h3>
+<p><b>Paiements</b> — Stripe Payments Europe, Limited, The One Building, 1 Grand Canal Street Lower, Dublin 2, Irlande.</p>
+<p><b>Emails</b> — Resend, Inc., États-Unis.</p>
+<p><b>Cartes</b> — OpenStreetMap, fournies par la Fondation OpenStreetMap.</p>
+<p><b>ConfiaBot</b> — Anthropic, PBC, États-Unis.</p></div>
+<div class="card"><h3>Propriété intellectuelle</h3><p>Le nom Confia, le logo, les textes et les images du site appartiennent à l'éditeur. Les avatars proviennent de DiceBear, sous licence libre, et sont crédités dans la page « Comment ça marche ». Les cartes proviennent d'OpenStreetMap, sous licence ODbL.</p>
+<p>Les photos, les textes et les messages publiés par les membres restent la propriété de leurs auteurs. En les publiant, le membre autorise Confia à les afficher dans l'application.</p></div>
+<div class="card"><h3>Signaler un contenu</h3><p>Pour signaler un contenu illicite, utilisez le bouton <b>Signaler</b> présent sur chaque mission et sur chaque message, ou écrivez à ${MAIL}. Chaque signalement est examiné par l'équipe Confia.</p></div>
+<div class="card"><h3>Médiation</h3><p>En cas de litige avec Confia, vous pouvez recourir gratuitement à un médiateur de la consommation. <span class="todo">[à compléter : nom et site du médiateur, à choisir une fois l'entreprise déclarée]</span></p>
+<p class="tiny">Plateforme européenne de règlement des litiges : ec.europa.eu/consumers/odr</p></div>`;
+
+V.confidentialite = async () => `${legalHead('Confidentialité', 'confidentialite')}
+<div class="card"><p><b>En résumé.</b> Confia garde vos données pour faire fonctionner les missions et les paiements, rien d'autre. Vos données ne sont jamais vendues. Vous pouvez demander à tout moment ce que nous avons sur vous, et demander à tout effacer.</p></div>
+<div class="card"><h3>Qui est responsable</h3><p>${ED}, ${ADR}, est responsable du traitement de vos données. Contact : ${MAIL}.</p></div>
+<div class="card"><h3>Ce que nous enregistrons</h3>
+<p><b>Votre compte</b> — prénom, nom, email, téléphone, date et lieu de naissance, photo de profil, adresse du domicile, mot de passe (sous forme chiffrée, illisible même par nous).</p>
+<p><b>Vos missions</b> — titre, description, catégorie, adresse, créneau, prix, photos avant et après, codes de validation, notes et avis.</p>
+<p><b>Votre position</b> — au moment où l'intervenant commence et termine une mission, pour prouver qu'il était bien sur place. Votre position n'est jamais suivie en dehors de ces moments.</p>
+<p><b>Vos paiements</b> — montants, dates, état des virements. Votre numéro de carte bancaire et votre IBAN ne passent pas par Confia : ils sont saisis directement chez Stripe, qui est notre prestataire de paiement, et nous ne les voyons jamais.</p>
+<p><b>La communauté</b> — pseudo, avatar, ville, centres d'intérêt, messages publics, messages privés, amis.</p>
+<p><b>Votre identité</b> — la pièce d'identité et le selfie sont vérifiés par Stripe Identity et ne sont pas conservés par Confia. Le justificatif de domicile est enregistré le temps de la vérification.</p>
+<p><b>Technique</b> — adresse IP, date et heure des connexions, type d'appareil.</p></div>
+<div class="card"><h3>Pourquoi, et à quel titre</h3>
+<p><b>Pour exécuter le contrat</b> — créer votre compte, publier et réaliser les missions, gérer les paiements, les annulations et les litiges, faire fonctionner la communauté.</p>
+<p><b>Parce que la loi l'impose</b> — vérifier votre identité et votre domicile, conserver les factures, répondre aux demandes des autorités, déclarer les revenus des intervenants à l'administration fiscale.</p>
+<p><b>Parce que c'est notre intérêt légitime</b> — assurer la sécurité du service, empêcher les fraudes et les abus, modérer les contenus, améliorer l'application.</p>
+<p><b>Parce que vous l'avez accepté</b> — le partage de votre position et les notifications sur votre téléphone. Vous pouvez les refuser ou les retirer à tout moment, dans les réglages de votre téléphone.</p></div>
+<div class="card"><h3>Qui peut les voir</h3>
+<p><b>Les autres membres</b> — ils voient votre prénom, l'initiale de votre nom, votre photo, votre note, vos badges de vérification et vos points. Ils ne voient jamais votre email, votre téléphone, ni votre nom complet. Votre adresse exacte n'est transmise qu'à l'intervenant retenu, une fois la mission payée.</p>
+<p><b>L'équipe Confia</b> — l'administrateur et les aidants qu'il désigne peuvent lire les signalements et les messages envoyés à « Mon Confia ».</p>
+<p><b>Nos prestataires</b> — Supabase (hébergement, Irlande), Stripe (paiements et vérification d'identité, Irlande), Resend (emails, États-Unis), Anthropic (ConfiaBot, États-Unis), GitHub (hébergement du site, États-Unis), Apple, Google et Mozilla (notifications sur le téléphone).</p>
+<p><b>Les autorités</b> — l'administration fiscale, sur demande ou au titre des obligations déclaratives, et la justice ou la police sur réquisition.</p>
+<p>Vos données ne sont ni vendues, ni louées, ni utilisées pour de la publicité.</p></div>
+<div class="card"><h3>ConfiaBot et l'intelligence artificielle</h3><p>Les messages du chat public sont envoyés à Anthropic (Claude) pour que ConfiaBot puisse répondre. N'écrivez donc jamais d'information personnelle dans le chat public. Les messages privés entre amis et ceux de « Mon Confia » ne sont jamais envoyés à une intelligence artificielle : ce sont des personnes de l'équipe qui y répondent.</p></div>
+<div class="card"><h3>En dehors de l'Europe</h3><p>Certains prestataires sont établis aux États-Unis. Les transferts sont encadrés par les clauses contractuelles types de la Commission européenne, et par le cadre de protection des données UE–États-Unis pour les entreprises qui y sont certifiées.</p></div>
+<div class="card"><h3>Combien de temps</h3>
+<p>Compte : tant qu'il existe, puis 3 ans après votre dernière connexion.</p>
+<p>Missions, paiements et factures : 10 ans, comme l'impose la loi comptable.</p>
+<p>Photos de validation et positions : 3 ans, le temps de pouvoir traiter un litige.</p>
+<p>Justificatif de domicile : supprimé au plus tard 1 an après la vérification.</p>
+<p>Messages de la communauté : tant que votre compte existe.</p>
+<p>Données de connexion : 1 an, comme l'impose la loi.</p></div>
+<div class="card"><h3>Vos droits</h3><p>Vous pouvez demander à voir vos données, à les corriger, à les effacer, à les récupérer dans un fichier, à limiter leur utilisation, ou vous opposer à certains traitements. Vous pouvez aussi donner des instructions sur ce qu'il advient de vos données après votre décès.</p>
+<p>Écrivez à ${MAIL}. Nous répondons sous un mois. Une pièce d'identité peut vous être demandée en cas de doute.</p>
+<p>Certaines données ne peuvent pas être effacées tant que la loi nous oblige à les garder, par exemple les factures.</p>
+<p>Si notre réponse ne vous convient pas, vous pouvez saisir la CNIL, 3 place de Fontenoy, 75007 Paris, ou cnil.fr.</p></div>
+<div class="card"><h3>Cookies</h3><p>Confia n'utilise aucun cookie publicitaire et ne mesure pas votre audience. L'application garde seulement sur votre téléphone ce qu'il faut pour vous maintenir connecté. Ces éléments sont indispensables au fonctionnement du service et ne nécessitent pas votre consentement.</p></div>
+<div class="card"><h3>Sécurité</h3><p>Les échanges sont chiffrés. Les mots de passe sont enregistrés sous une forme illisible. L'accès aux données est limité et contrôlé. En cas de fuite de données vous concernant, vous serez prévenu si elle présente un risque élevé pour vous.</p></div>`;
+
+V.cgu = async () => `${legalHead("Conditions d'utilisation", 'cgu')}
+<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation des particuliers : d'un côté des personnes qui ont besoin d'aide, de l'autre des personnes qui proposent leurs services.</p>
+<p><b>Confia n'est ni employeur, ni agence, ni entreprise de services à la personne.</b> Confia n'est pas partie au contrat conclu entre le demandeur et l'intervenant, et n'exécute aucune mission. Son rôle est d'organiser la mise en relation, de sécuriser le paiement et de trancher les litiges selon les règles ci-dessous.</p></div>
+<div class="card"><h3>2. S'inscrire</h3><p>Il faut avoir 18 ans, créer un compte à son vrai nom, et fournir une pièce d'identité, un selfie et un justificatif de domicile. Les informations doivent être exactes. Un compte est personnel et ne se prête pas.</p></div>
+<div class="card"><h3>3. Prix, commission et paiement</h3><p>Le demandeur fixe le prix. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste. Les prix affichés à l'intervenant sont toujours ceux qu'il recevra, commission déjà retirée.</p>
+<p>Le demandeur paie au moment où il accepte un intervenant. L'argent est conservé par Stripe, notre prestataire de paiement, et n'est versé à l'intervenant qu'une fois la mission validée.</p>
+<p>Le virement classique est gratuit. Le virement instantané coûte 1 % du montant, à la charge de l'intervenant, affiché avant chaque virement.</p></div>
+<div class="card"><h3>4. Réaliser et valider une mission</h3><p>Selon la catégorie, l'intervenant envoie une photo avant et une photo après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 heures pour valider ou signaler un problème. Sans réponse de sa part, l'intervenant est payé automatiquement.</p>
+<p>La position de l'intervenant est enregistrée au début de la mission. Si elle est éloignée de plus de 500 mètres de l'adresse, un litige est ouvert automatiquement.</p></div>
+<div class="card"><h3>5. Annuler</h3><p><b>Le demandeur</b> annule gratuitement plus de 24 h avant le début. Moins de 24 h avant, 30 % du prix sont retenus : la moitié dédommage l'intervenant, l'autre moitié revient à Confia. Le reste est remboursé sur la carte utilisée pour payer.</p>
+<p><b>L'intervenant</b> qui annule moins de 24 h avant, ou qui ne se présente pas, reçoit un carton jaune et ne peut plus postuler pendant 48 heures. Le demandeur est intégralement remboursé. Au deuxième carton jaune, le compte est exclu définitivement.</p></div>
+<div class="card"><h3>6. Litiges</h3><p>En cas de problème, chacun peut appuyer sur <b>Signaler</b>. L'argent reste bloqué. L'équipe Confia examine les preuves disponibles — photos, horaires, position, code — et décide : payer l'intervenant, rembourser le demandeur, ou partager le montant en deux. Cette décision est prise de bonne foi et ne prive personne de ses droits devant la justice.</p></div>
+<div class="card"><h3>7. Impôts et cotisations</h3><p>Les sommes reçues par l'intervenant sont un revenu. <b>C'est à lui de les déclarer</b> et de payer les cotisations sociales éventuelles. Confia n'est pas son employeur et ne retient ni impôt ni cotisation à sa place.</p>
+<p>Si cette activité devient régulière, l'intervenant doit en principe se déclarer, par exemple comme micro-entrepreneur. Confia transmet chaque année à l'administration fiscale le récapitulatif des sommes perçues, comme la loi l'y oblige, et vous en envoie une copie.</p>
+<p>Pour en savoir plus : <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p></div>
+<div class="card"><h3>8. Ce qui est interdit</h3><p>Publier une fausse identité, un faux avis, ou une mission mensongère. Demander à être payé en dehors de Confia pour contourner la commission. Échanger ses coordonnées dans le chat public. Insulter, menacer, harceler, discriminer. Publier du contenu sexuel, haineux ou illégal. Proposer ou demander un travail dangereux ou réservé à un professionnel : gaz, électricité, toiture, amiante, soins médicaux, garde d'enfant de moins de 3 ans.</p>
+<p>Confia peut masquer un contenu, suspendre ou exclure un compte qui ne respecte pas ces règles.</p></div>
+<div class="card"><h3>9. La communauté</h3><p>Le chat public est visible par tous, y compris par les visiteurs non inscrits. Un message publié ne peut plus être supprimé par son auteur. ConfiaBot est un robot : ses réponses peuvent être fausses et ne remplacent ni un médecin, ni un avocat, ni un conseiller financier.</p>
+<p>« Mon Confia » est une conversation privée avec l'équipe. Ce sont des personnes, pas une intelligence artificielle, qui répondent. Elles ne sont ni médecins, ni psychologues, ni conseillers financiers.</p></div>
+<div class="card"><h3>10. Responsabilité</h3><p>Confia vérifie l'identité et le domicile de ses membres, mais ne peut pas garantir la qualité d'une prestation ni le comportement d'une personne. Le demandeur et l'intervenant restent responsables l'un envers l'autre.</p>
+<p>Chacun reste responsable des dommages qu'il cause. Il est fortement conseillé à l'intervenant de disposer d'une assurance responsabilité civile.</p>
+<p>Confia s'efforce d'assurer un service continu, sans pouvoir le garantir en cas de panne ou de maintenance.</p></div>
+<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie.</p></div>
+<div class="card"><h3>12. Modification et droit applicable</h3><p>Ces conditions peuvent être modifiées. Les membres sont prévenus avant l'entrée en vigueur des changements. Le droit français s'applique. En cas de litige, une solution amiable est recherchée en priorité, notamment par la médiation indiquée dans les mentions légales.</p></div>`;
 
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
@@ -723,6 +813,7 @@ V.profil = async () => {
     ['#argent', 'monnaie', 'Porte-monnaie'], ['#pseudo', 'avatar', S.com ? 'Pseudo et avatar' : 'Choisir mon pseudo'], ['#notifs', 'cloche', 'Notifications'],
     ['#questionnaire', 'quiz', 'Questionnaire'], ['#motdepasse', 'cle', hasPw() ? 'Mot de passe' : 'Créer mon mot de passe', hasPw() ? '' : '!'], ['#aide', 'aide', 'Comment ça marche'],
     ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération'], ['#caisse', 'mallette', 'Caisse Confia']] : []),
+    ['#cgu', 'livre', 'Infos légales'],
   ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>`;
 };
 
@@ -848,7 +939,7 @@ V.suivi = async () => {
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : j.cancelled_by === j.worker ? 'Vous avez annulé cette mission.' : j.cancel_fee_cents ? `Annulée par le demandeur moins de 24 h avant. <b>${eur(Math.round(j.price_cents * .15))} de dédommagement</b> ajoutés à votre porte-monnaie.` : 'Annulée par le demandeur.'}</p>` : ''}
     ${j.status === 'in_review' && j.position_flag ? `<p class="tiny"><b>${esc(j.position_flag)}.</b> Le demandeur doit valider lui-même : il n'y a pas de paiement automatique. Sans réponse sous 48 h, l'équipe Confia décide.</p>` : j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
-    ${j.status === 'released' ? `<div class="prix"><span>Ajouté à votre porte-monnaie</span><b>${eur(j.price_cents - j.fee_cents)}</b></div><a class="btn" href="#argent">Ouvrir mon porte-monnaie</a>` : ''}${rateBtn(j, j.req_p)}
+    ${j.status === 'released' ? `<div class="prix"><span>Ajouté à votre porte-monnaie</span><b>${eur(j.price_cents - j.fee_cents)}</b></div><p class="tiny">Cette somme est un revenu : c'est à vous de la déclarer. <a href="#cgu">En savoir plus</a></p><a class="btn" href="#argent">Ouvrir mon porte-monnaie</a>` : ''}${rateBtn(j, j.req_p)}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.worker_p)}<h3>${esc(j.missions.title)}</h3></div>
     <p class="tiny">${nm(j.worker_p)} · ${starTxt(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.worker_p)}
@@ -1203,6 +1294,7 @@ const A = {
     S.mailSent = true; await render(); toast('Email envoyé. Regardez votre boîte mail (et les spams).', 6000);
   },
   async regStart() {
+    if (!$('#ok3')?.checked) { $('#e3').textContent = "Veuillez accepter les conditions d'utilisation pour continuer."; $('#ok3').focus(); return; }
     const r = S.reg = { ...(S.reg || {}), last_name: val('ln'), first_name: val('fn'), birthdate: val('bd'), birth_city: val('bc'), birth_country: val('bp'), email: val('em').toLowerCase().replace(/\s/g, ''), tel: val('tel') };
     if (r.last_name.length < 2 || r.first_name.length < 2) return err('e3', 'Nom et prénom obligatoires.');
     if (!r.birthdate) return err('e3', 'Date de naissance obligatoire.');
