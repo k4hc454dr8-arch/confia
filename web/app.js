@@ -701,15 +701,17 @@ V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'
   <p class="tiny">Avatars : Pablo Stanley, Zoish, Lisa Wischofsky, Draftbit et Ashley Seo (CC BY 4.0 pour ces trois derniers), avec DiceBear.</p>`;
 
 // ───────── Pages légales ─────────
-const ED = '<span class="todo">[à compléter : nom de l\'éditeur]</span>';
-const SIRET = '<span class="todo">[à compléter : numéro SIRET]</span>';
-const ADR = '<span class="todo">[à compléter : adresse de l\'entreprise]</span>';
-const MAIL = '<span class="todo">[à compléter : adresse email de contact]</span>';
+const ED = 'Elodie Veron';
+const SIRET = '<span class="todo">entreprise en cours de création, numéro à venir</span>';
+const ADR = '<span class="todo">adresse à publier à la création de l\'entreprise</span>';
+const MAIL = '<a href="mailto:contact@service-confia.com">contact@service-confia.com</a>';
+const TEST = '<div class="card" style="border:2px solid #d9a93a"><b>Application en test</b><p style="margin:6px 0 0">Confia n\'est pas ouverte au public. Seuls des comptes de test l\'utilisent, et aucun paiement réel n\'y est effectué. Les informations d\'immatriculation seront publiées à la création de l\'entreprise.</p></div>';
 const legalNav = cur => `<p class="tiny lnav">${[['cgu', 'Conditions'], ['confidentialite', 'Confidentialité'], ['mentions', 'Mentions légales']].map(([h, t]) => h === cur ? `<b>${t}</b>` : `<a href="#${h}">${t}</a>`).join(' · ')}</p>`;
 const legalHead = (t, cur) => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>${t}</h2>${legalNav(cur)}<p class="tiny mut">Dernière mise à jour : 23 décembre 2026.</p>`;
 
 V.mentions = async () => `${legalHead('Mentions légales', 'mentions')}
-<div class="card"><h3>Éditeur du site</h3><p>Le site confia-service.fr et l'application Confia sont édités par ${ED}, ${ADR}.<br>Numéro SIRET : ${SIRET}.<br>Directeur de la publication : ${ED}.<br>Contact : ${MAIL}.</p>
+
+${TEST}<div class="card"><h3>Éditeur du site</h3><p>Le site confia-service.fr et l'application Confia sont édités par ${ED}, ${ADR}.<br>Numéro SIRET : ${SIRET}.<br>Directeur de la publication : ${ED}.<br>Contact : ${MAIL}.</p>
 <p class="tiny">Confia n'est pas une entreprise de services à la personne : c'est une plateforme qui met en relation des particuliers.</p></div>
 <div class="card"><h3>Hébergement</h3>
 <p><b>Site</b> — GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis.</p>
@@ -726,7 +728,8 @@ V.mentions = async () => `${legalHead('Mentions légales', 'mentions')}
 <p class="tiny">Plateforme européenne de règlement des litiges : ec.europa.eu/consumers/odr</p></div>`;
 
 V.confidentialite = async () => `${legalHead('Confidentialité', 'confidentialite')}
-<div class="card"><p><b>En résumé.</b> Confia garde vos données pour faire fonctionner les missions et les paiements, rien d'autre. Vos données ne sont jamais vendues. Vous pouvez demander à tout moment ce que nous avons sur vous, et demander à tout effacer.</p></div>
+
+${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour faire fonctionner les missions et les paiements, rien d'autre. Vos données ne sont jamais vendues. Vous pouvez demander à tout moment ce que nous avons sur vous, et demander à tout effacer.</p></div>
 <div class="card"><h3>Qui est responsable</h3><p>${ED}, ${ADR}, est responsable du traitement de vos données. Contact : ${MAIL}.</p></div>
 <div class="card"><h3>Ce que nous enregistrons</h3>
 <p><b>Votre compte</b> — prénom, nom, email, téléphone, date et lieu de naissance, photo de profil, adresse du domicile, mot de passe (sous forme chiffrée, illisible même par nous).</p>
@@ -764,7 +767,8 @@ V.confidentialite = async () => `${legalHead('Confidentialité', 'confidentialit
 <div class="card"><h3>Sécurité</h3><p>Les échanges sont chiffrés. Les mots de passe sont enregistrés sous une forme illisible. L'accès aux données est limité et contrôlé. En cas de fuite de données vous concernant, vous serez prévenu si elle présente un risque élevé pour vous.</p></div>`;
 
 V.cgu = async () => `${legalHead("Conditions d'utilisation", 'cgu')}
-<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation des particuliers : d'un côté des personnes qui ont besoin d'aide, de l'autre des personnes qui proposent leurs services.</p>
+
+${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation des particuliers : d'un côté des personnes qui ont besoin d'aide, de l'autre des personnes qui proposent leurs services.</p>
 <p><b>Confia n'est ni employeur, ni agence, ni entreprise de services à la personne.</b> Confia n'est pas partie au contrat conclu entre le demandeur et l'intervenant, et n'exécute aucune mission. Son rôle est d'organiser la mise en relation, de sécuriser le paiement et de trancher les litiges selon les règles ci-dessous.</p></div>
 <div class="card"><h3>2. S'inscrire</h3><p>Il faut avoir 18 ans, créer un compte à son vrai nom, et fournir une pièce d'identité, un selfie et un justificatif de domicile. Les informations doivent être exactes. Un compte est personnel et ne se prête pas.</p></div>
 <div class="card"><h3>3. Prix, commission et paiement</h3><p>Le demandeur fixe le prix. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste. Les prix affichés à l'intervenant sont toujours ceux qu'il recevra, commission déjà retirée.</p>
@@ -883,6 +887,61 @@ const EX = {
   demarches: ['Aide pour une démarche en ligne', 'Ex. créer un compte et remplir un formulaire avec moi.'],
   autre: ['Votre besoin en quelques mots', 'Ce qu\'il faut faire, le matériel fourni, l\'accès…'],
 };
+// Questions posées selon le type d'aide choisi : les réponses composent la description
+const OUI = ['Oui', 'Non'], ETG = ['Rez-de-chaussée', '1er étage', '2e étage', '3e étage ou plus'];
+const Q = {
+  menage: [['Surface', 'n', 'm²'], ['Nombre de pièces', 'n', ''], ['Produits et aspirateur sur place', 'c', OUI], ['Un animal à la maison', 'c', OUI]],
+  grand_menage: [['Surface', 'n', 'm²'], ['Situation', 'c', ['Fin de chantier', 'Après un déménagement', 'Logement très encrassé', 'Avant une remise en location']], ['Produits et matériel sur place', 'c', OUI]],
+  vitres: [['Nombre de fenêtres', 'n', ''], ['Étage', 'c', ETG], ['Matériel sur place', 'c', OUI]],
+  repassage: [['Nombre de vêtements environ', 'n', ''], ['Fer et table à repasser sur place', 'c', OUI]],
+  repas: [['Nombre de repas', 'n', ''], ['Pour combien de personnes', 'n', ''], ['Ingrédients sur place', 'c', OUI], ['Précisions sur les repas', 't', 'Ex. sans sel, sans porc, repas mixés']],
+  courses: [['Dans quel magasin', 't', 'Ex. le supermarché du quartier'], ['Nombre d\'articles environ', 'n', ''], ['Étage', 'c', ETG], ['Ascenseur', 'c', OUI]],
+  rangement: [['Quelle pièce', 't', 'Ex. le garage, une chambre'], ['Des affaires à évacuer', 'c', OUI]],
+  absence: [['Nombre de jours', 'n', 'jours'], ['Ce qu\'il faut faire', 't', 'Ex. arroser les plantes, relever le courrier, ouvrir les volets']],
+  bricolage: [['Ce qu\'il faut faire', 't', 'Ex. fixer deux étagères'], ['Type de mur', 'c', ['Placo', 'Béton', 'Brique', 'Pierre', 'Je ne sais pas']], ['Matériel et visserie fournis', 'c', OUI]],
+  peinture: [['Surface à peindre', 'n', 'm²'], ['Nombre de couches', 'n', ''], ['Peinture et matériel fournis', 'c', OUI], ['Précisions', 't', 'Ex. murs blancs, plafond compris']],
+  montage: [['Quel meuble', 't', 'Ex. une armoire 2 portes'], ['Notice et visserie présentes', 'c', OUI], ['Ancien meuble à démonter', 'c', OUI]],
+  pose: [['Ce qu\'il faut poser', 't', 'Ex. trois cadres et une tringle'], ['Type de mur', 'c', ['Placo', 'Béton', 'Brique', 'Pierre', 'Je ne sais pas']], ['Matériel fourni', 'c', OUI]],
+  reparation: [['Ce qu\'il faut réparer', 't', 'Ex. une poignée de porte qui ne tient plus'], ['Pièces de rechange fournies', 'c', OUI]],
+  jardin: [['Surface du jardin', 'n', 'm²'], ['Ce qu\'il faut faire', 't', 'Ex. désherber et tailler deux arbustes'], ['Outils sur place', 'c', OUI]],
+  tonte: [['Surface à tondre', 'n', 'm²'], ['Tondeuse sur place', 'c', OUI], ['Déchets à évacuer', 'c', OUI]],
+  haies: [['Longueur de haie', 'n', 'm'], ['Hauteur', 'c', ['Moins d\'1 m', 'Entre 1 et 2 m', 'Plus de 2 m']], ['Outils sur place', 'c', OUI], ['Déchets à évacuer', 'c', OUI]],
+  feuilles: [['Surface', 'n', 'm²'], ['Sacs fournis', 'c', OUI]],
+  terrasse: [['Surface', 'n', 'm²'], ['Nettoyeur haute pression sur place', 'c', OUI]],
+  lavage_auto: [['Ce qu\'il faut laver', 'c', ['Extérieur', 'Intérieur', 'Les deux']], ['Eau et produits sur place', 'c', OUI]],
+  demenagement: [['Nombre de cartons environ', 'n', ''], ['Meubles lourds à porter', 'c', OUI], ['Étage', 'c', ETG], ['Ascenseur', 'c', OUI], ['Camion sur place', 'c', OUI]],
+  porter: [['Quel meuble', 't', 'Ex. un canapé 3 places'], ['Étage', 'c', ETG], ['Ascenseur', 'c', OUI]],
+  livraison: [['Quel objet', 't', 'Ex. un vélo'], ['De quel endroit à quel endroit', 't', 'Ex. de chez moi à Villeurbanne'], ['Véhicule nécessaire', 'c', OUI]],
+  dechetterie: [['Ce qu\'il faut jeter', 't', 'Ex. de vieux cartons et un matelas'], ['Volume', 'c', ['Un coffre de voiture', 'Un petit utilitaire', 'Plusieurs voyages']], ['Véhicule nécessaire', 'c', OUI]],
+  compagnie: [['Pour qui', 'c', ['Pour moi', 'Pour un proche']], ['Ce qui ferait plaisir', 't', 'Ex. discuter, jouer aux cartes, prendre le café']],
+  rdv: [['Où aller', 't', 'Ex. au centre-ville, à 15 minutes à pied'], ['Comment s\'y rendre', 'c', ['À pied', 'En transport en commun', 'En voiture de l\'intervenant', 'En taxi']], ['Attendre sur place et revenir ensemble', 'c', OUI]],
+  sortie: [['Où aller', 't', 'Ex. au parc de la Tête d\'Or'], ['Aide à la marche nécessaire', 'c', ['Non', 'Avec une canne', 'Avec un déambulateur', 'En fauteuil roulant']]],
+  lecture: [['Pour qui', 'c', ['Pour moi', 'Pour un proche']], ['Ce qui est souhaité', 't', 'Ex. lire le journal, jouer aux cartes']],
+  visite: [['À quelle fréquence', 'c', ['Une fois par semaine', 'Deux fois par semaine', 'Tous les jours', 'À voir ensemble']], ['Ce qui est attendu pendant la visite', 't', 'Ex. discuter, vérifier que tout va bien']],
+  chien: [['Nombre de chiens', 'n', ''], ['Taille', 'c', ['Petit', 'Moyen', 'Grand']], ['Durée de la promenade', 'c', ['30 minutes', '1 heure', 'Plus d\'une heure']], ['Le chien est-il facile en laisse', 'c', OUI]],
+  garde_animaux: [['Quel animal', 't', 'Ex. deux chats'], ['Nombre de jours', 'n', 'jours'], ['Chez moi ou chez l\'intervenant', 'c', ['Chez moi', 'Chez l\'intervenant']]],
+  nourrir: [['Quel animal', 't', 'Ex. un chat et des poissons'], ['Visites par jour', 'n', ''], ['Nombre de jours', 'n', 'jours']],
+  info: [['Quel appareil', 'c', ['iPhone', 'Téléphone Android', 'Tablette', 'Je ne sais pas']], ['Quel est le problème', 't', 'Ex. je n\'arrive plus à envoyer mes photos']],
+  ordinateur: [['Quel ordinateur', 'c', ['Windows', 'Mac', 'Je ne sais pas']], ['Quel est le problème', 't', 'Ex. il est très lent depuis une semaine']],
+  internet: [['Quel équipement', 'c', ['Box internet', 'Télévision', 'Les deux']], ['Quel est le problème', 't', 'Ex. le wifi ne marche plus dans la chambre']],
+  demarches: [['Quelle démarche', 't', 'Ex. créer un compte sur un site, remplir un formulaire en ligne'], ['Avez-vous vos identifiants', 'c', OUI]],
+  cours: [['Quelle matière', 't', 'Ex. mathématiques'], ['Quelle classe', 't', 'Ex. 4e'], ['Durée souhaitée', 'c', ['1 heure', '1 h 30', '2 heures']]],
+  administratif: [['Quel type de papier', 't', 'Ex. un dossier de retraite, une déclaration'], ['Avez-vous tous les documents', 'c', OUI]],
+  autre: [],
+};
+const qBox = c => !(Q[c] || []).length ? '' : `<div class="card"><h3 style="margin-top:0">Quelques précisions</h3><p class="tiny">Répondez à ce que vous pouvez : plus c'est précis, plus vous recevrez de candidatures. Tout est facultatif.</p>
+  ${Q[c].map(([l, t, x], i) => `<label for="q${i}">${l}</label>${
+    t === 'n' ? `<div class="unit"><input id="q${i}" type="number" inputmode="numeric" min="0" data-ql="${esc(l)}" data-u="${x}">${x ? `<span>${x}</span>` : ''}</div>`
+    : t === 'c' ? `<select id="q${i}" data-ql="${esc(l)}"><option value="">—</option>${x.map(o => `<option>${o}</option>`).join('')}</select>`
+    : `<input id="q${i}" maxlength="120" placeholder="${esc(x)}" data-ql="${esc(l)}">`}`).join('')}
+  <div id="qsum" class="qsum" aria-live="polite"></div></div>`;
+const qLines = () => [...document.querySelectorAll('#pq [data-ql]')].filter(e => e.value.trim())
+  .map(e => `${e.dataset.ql} : ${e.value.trim()}${e.dataset.u ? ' ' + e.dataset.u : ''}`);
+function qUp() {
+  const l = qLines(), b = $('#qsum');
+  if (b) b.innerHTML = l.length ? `<b>Ce qui sera écrit sur votre demande :</b><br>${l.map(esc).join('<br>')}` : '';
+}
+
 V.publier = async () => {
   if (S.me?.excluded) return `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
   if (!isVerified()) return need('publier une demande');
@@ -894,8 +953,9 @@ V.publier = async () => {
   <div id="psub"></div><input type="hidden" id="pc">
   <div id="prest" hidden>
   <p class="card" id="pval" style="font-size:14px"></p>
+  <div id="pq"></div>
   <label for="pt">Titre</label><input id="pt" maxlength="90">
-  <label for="pd">Décrivez la mission</label><textarea id="pd" maxlength="2000"></textarea>
+  <label for="pd">Autre chose à préciser</label><textarea id="pd" maxlength="2000"></textarea>
   <div class="ask" style="margin-top:16px"><b>Avant de fixer votre prix</b><br>Confia prélève une commission de ${COM} % sur ce montant. L'intervenant reçoit le reste.</div>
   <label for="pp">Prix que vous payez (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60"><p class="tiny" id="pnet" style="margin:6px 0 0"></p>
   <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e">
@@ -1426,10 +1486,10 @@ const A = {
 
   async publish() {
     if (!val('pc')) return toast("Choisissez d'abord un type d'aide.");
-    const t = val('pt'), d = val('pd'), p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
+    const t = val('pt'), d = [...qLines(), val('pd')].filter(Boolean).join('\n'), p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
     const start = new Date(`${val('pda')}T${val('ps')}`), end = new Date(`${val('pda')}T${val('pe')}`);
     if (t.length < 5) return err('ep', 'Titre trop court.');
-    if (d.length < 10) return err('ep', 'Décrivez un peu plus la mission.');
+    if (d.length < 10) return err('ep', 'Répondez à au moins une précision, ou décrivez la mission.');
     if (!(p >= 500)) return err('ep', 'Prix minimum : 5 €.');
     if (!city || !addr) return err('ep', 'Ville et adresse obligatoires.');
     if (isNaN(start) || !(end > start)) return err('ep', "L'heure de fin doit être après le début.");
@@ -1568,7 +1628,9 @@ const A = {
   pickCat(x, e, k, btn) {
     document.querySelectorAll('#psub button').forEach(b => b.classList.toggle('on', b === btn));
     $('#pc').value = x; $('#prest').hidden = false;
-    $('#pt').placeholder = 'Ex. ' + EX[x][0]; $('#pd').placeholder = EX[x][1];
+    $('#pq').innerHTML = qBox(x); qUp();
+    $('#pt').placeholder = 'Ex. ' + EX[x][0]; if (!$('#pt').value.trim()) $('#pt').value = EX[x][0];
+    $('#pd').placeholder = (Q[x] || []).length ? "Facultatif : accès, code de l'immeuble, horaires souples…" : EX[x][1];
     $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous vérifiez, puis vous validez." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
     glide($('#prest'));
   },
@@ -1757,11 +1819,13 @@ document.addEventListener('submit', e => {
   e.preventDefault(); busy(e.target.querySelector('[type=submit]'), f);
 });
 document.addEventListener('input', e => {
+  if (e.target.dataset.ql !== undefined) return qUp();
   if (e.target.id === 'pp') { const c = Math.round(parseFloat(e.target.value.replace(',', '.')) * 100); $('#pnet').innerHTML = c >= 500 ? `Vous payez <b>${eur(c)}</b>, l'intervenant reçoit <b>${eur(net(c))}</b>.` : ''; return; }
   const q = e.target.dataset.q; if (q === undefined || !S.me) return;
   const quiz = S.me.quiz = S.me.quiz || {}; (quiz[q] = quiz[q] || { c: [], t: '' }).t = e.target.value; updPct(); saveQuizSoon();
 });
 document.addEventListener('change', async e => {
+  if (e.target.dataset.ql !== undefined) qUp();
   if (e.target.dataset.pseudo) { const v = val('ps'); if (v.length < 3) return; const { data } = await sb.rpc('pseudo_free', { p: v }); if ($('#psok') && val('ps') === v) $('#psok').innerHTML = data ? '<b style="color:#1f8a55">✓ Ce pseudo est libre</b>' : '<b style="color:var(--red)">Ce pseudo n\'est pas disponible</b>'; return; }
  if (e.target.dataset.proof) sendProof(e.target); if (e.target.dataset.avatar) sendAvatar(e.target); if (e.target.dataset.regphoto) regPhoto(e.target); });
 addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); clearTimeout(payTimer); clearTimeout(chatTimer); render(true); });
