@@ -326,11 +326,29 @@ V.connexion = async () => {
   <p style="text-align:center;margin-top:20px">Pas encore de compte ? <a href="#inscription"><b>S'inscrire</b></a></p>`;
 };
 const hasPw = () => !!S.session?.user?.user_metadata?.has_password;
+
+// Les mots de passe les plus utilisés au monde, et ceux qu'on devine en regardant la personne.
+// Contrôle de courtoisie côté téléphone : la vraie barrière est celle du serveur.
+const COURANTS = ['motdepasse','password','azertyuiop','qwertyuiop','123456789','1234567890','0123456789','azerty123','motdepasse1','password1','iloveyou','princesse','soleil','bonjour','jetaime','doudou','chouchou','football','marseille','liverpool','admin123','000000','111111','123123','abcdefgh','abc12345','qwerty123','loulou','nounours','chocolat'];
+function faiblesse(pw, email, me, priv) {
+  const p = (pw || '').trim();
+  if (p.length < 10) return '10 caractères minimum : c\'est ce qui protège le mieux.';
+  const bas = p.toLowerCase();
+  if (COURANTS.some(m => bas === m || bas === m + '!' || bas === m + '1')) return 'Ce mot de passe est l\'un des plus utilisés au monde. Choisissez-en un autre.';
+  if (/^(.)\1+$/.test(p)) return 'Un seul caractère répété ne protège rien.';
+  if (/^(012345|123456|234567|345678|456789|987654|abcdef|azerty|qwerty)/i.test(p)) return 'Des touches qui se suivent sur le clavier, c\'est le premier essai d\'un voleur.';
+  const perso = [email ? email.split('@')[0] : '', me?.first_name, priv?.last_name, priv?.birth_city, 'confia']
+    .map(x => (x || '').toLowerCase()).filter(x => x.length >= 4);
+  if (perso.some(x => bas.includes(x))) return 'Évitez votre prénom, votre nom, votre email ou votre ville : ce sont les premiers essais.';
+  if (priv?.birthdate) { const an = String(priv.birthdate).slice(0, 4); if (an.length === 4 && p.includes(an)) return 'Évitez votre année de naissance : elle est facile à trouver.'; }
+  if (new Set(bas).size < 5) return 'Trop peu de caractères différents. Variez un peu.';
+  return '';
+}
 V.motdepasse = async () => {
   if (!S.session) return V.connexion();
   return `<h2>${hasPw() ? 'Changer mon mot de passe' : 'Créez votre mot de passe'}</h2><p>Vous pourrez ensuite vous connecter directement avec votre email et ce mot de passe.</p>
   <form data-form="setPw"><input name="email" type="email" autocomplete="username" value="${esc(S.session.user.email)}" readonly aria-label="Votre email">
-  <label for="np">Nouveau mot de passe (8 caractères minimum)</label><div class="pw"><input id="np" name="password" type="password" autocomplete="new-password" minlength="8">${eye('np')}</div>
+  <label for="np">Nouveau mot de passe (10 caractères minimum)</label><div class="pw"><input id="np" name="password" type="password" autocomplete="new-password" minlength="8">${eye('np')}</div>
   <div id="e1" class="err"></div><button class="btn big-go" type="submit">Enregistrer</button></form>
   <p class="tiny">Quand votre téléphone vous propose d'enregistrer le mot de passe, acceptez : vous n'aurez plus à le taper.</p>
   <a class="btn alt" href="#accueil">${hasPw() ? 'Garder mon mot de passe actuel' : 'Plus tard'}</a>`;
@@ -1343,7 +1361,8 @@ const A = {
   },
   async setPw() {
     const pw = $('#np').value;
-    if (pw.length < 8) return err('e1', '8 caractères minimum.');
+    const faible = faiblesse(pw, S.session?.user?.email, S.me, S.priv);
+    if (faible) return err('e1', faible);
     const { error } = await sb.auth.updateUser({ password: pw, data: { has_password: true } });
     if (error) return err('e1', /different/i.test(error.message) ? 'C\'est déjà votre mot de passe actuel. Choisissez-en un autre.' : /weak|leaked|pwned|easy/i.test(error.message) ? 'Mot de passe trop facile à deviner. Choisissez-en un autre.' : /reauth|recent|session/i.test(error.message) ? 'Par sécurité, reconnectez-vous avec un lien par email, puis réessayez.' : 'Enregistrement impossible, veuillez réessayer.');
     await loadMe(); toast('✓ Mot de passe enregistré', 5000); location.hash = isVerified() && !S.com ? '#pseudo' : '#accueil';
