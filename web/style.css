@@ -234,3 +234,34 @@ nav .i3{width:34px;height:34px;opacity:.62;transition:transform .15s,opacity .15
 .foldb{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;margin-top:10px;padding:0 2px;border:0;background:none;color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 .foldb svg{width:34px;height:34px;padding:7px;border-radius:50%;background:linear-gradient(180deg,#8468ff,#5230f0);box-shadow:0 3px 0 #331aa8;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s}.foldb[aria-expanded=true] svg{transform:rotate(180deg);box-shadow:0 -3px 0 #331aa8}
 .fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows .28s ease}.fold[aria-hidden=true]{grid-template-rows:0fr}.fold>.info{overflow:hidden;min-height:0;margin-top:0}.fold[aria-hidden=true]>.info{visibility:hidden;transition:visibility 0s .28s}
+
+/* ───────── Style choisi par Kamel (22/12) : couleurs vives, gros texte ───────── */
+body{font-size:20px}
+#app{background:light-dark(#eeeaff,#100c1b)}
+header{background:light-dark(#66ffff,#0a3a3d);color:light-dark(#10121a,#eafdff)}
+header .logo i{background:#0fc7d7;box-shadow:0 2px 0 #fff9 inset,0 4px 0 #097b85}
+#hdr .sm.mint{background:#0fc7d7;color:#10121a;box-shadow:0 1px 0 #ffffff80 inset,0 4px 0 #097b85}
+.card,.m,.step,.trust div,.lock,.frow,.pgrid>*,.sheet,input,textarea,select{border-radius:22px}
+.btn,.chip,.sm{border-radius:22px}
+.tiles,.pgrid{gap:14px}
+.tile{border-radius:22px;box-shadow:0 2px 0 #ffffff8c inset,0 8px 0 var(--e),0 16px 24px #2a148033}
+.t-publier{--a:#00f000;--b:#00f000;--e:#009400}
+.t-missions{--a:#06ea00;--b:#06ea00;--e:#039100}
+.t-suivi{--a:#00e313;--b:#00e313;--e:#008c0b}
+.t-argent{--a:#ff0721;--b:#ff0721;--e:#9e0414}
+.t-profil{--a:#0000fd;--b:#0000fd;--e:#00009c;color:#fff}
+.t-profil span{color:#e8e8ff}
+.t-aide{--a:#1bfdff;--b:#1bfdff;--e:#109c9e}
+.alert{border-radius:22px;background:#ff0a8a;color:#10121a;box-shadow:0 2px 0 #ffffff59 inset,0 8px 0 #9e0655,0 14px 22px #ff0a8a40}
+.com{border-radius:22px;background:#f90fff;color:#10121a;box-shadow:0 2px 0 #ffffff59 inset,0 8px 0 #9a099e,0 16px 26px #f90fff44}
+.com span span{color:#2b0030}
+nav{background:light-dark(#09b9ff,#073a52);border-radius:22px 22px 0 0;box-shadow:0 -8px 24px #05729e40}
+nav a{color:light-dark(#10121a,#dff3ff)}
+nav a.on{color:light-dark(#002a3d,#ffffff)}
+.points{border-radius:22px;box-shadow:0 2px 0 #fff9 inset,0 8px 0 #d39a12,0 14px 22px #d39a1233}
+.card,.m,.step,.lock,.frow,.pgrid>*{box-shadow:0 1px 0 light-dark(#fff,#ffffff1f) inset,0 8px 0 light-dark(#c9bef0,#07050d),0 14px 24px light-dark(#4b2fb82e,#0007)}
+.btn{border-radius:22px;box-shadow:0 1px 0 #ffffff40 inset,0 8px 0 #000,0 14px 22px #1a0f4a40}
+.btn.alt{box-shadow:0 1px 0 light-dark(#fff,#ffffff26) inset,0 8px 0 light-dark(#c4b8f0,#120d22),0 12px 20px #2a14801f}
+.btn.mint{box-shadow:0 1px 0 #fffb inset,0 8px 0 #0c9a51,0 12px 20px #0c9a5140}
+.btn.big-go{box-shadow:0 1px 0 #ffffff66 inset,0 8px 0 #06532d,0 14px 22px #0a7b4340}
+.btn.red{box-shadow:0 1px 0 #ffffff59 inset,0 8px 0 #85081f,0 12px 20px #bf153340}
