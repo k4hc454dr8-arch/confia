@@ -268,6 +268,7 @@ V.mission = async id => {
   let action = '';
   const postuler = `<button class="btn big-go" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Postuler</button>
          <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre prix</button>`;
+  const pr = m.proche_id && S.session ? (await rpc('proche_apercu', { p_mission: m.id }).catch(() => null))?.[0] : null;
   const resa = m.wanted_worker && m.wanted_until && Date.parse(m.wanted_until) > Date.now();
   const pourMoi = resa && m.wanted_worker === S.session?.user.id;
   if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
@@ -292,6 +293,11 @@ V.mission = async id => {
   return `<a class="back" href="#missions">← Missions</a>
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
   <p class="tiny" style="margin:12px 0 0">${CATS[m.category]}</p><h2>${esc(m.title)}</h2>
+  ${pr && !mine ? `<div class="card resa"><b>🏡 Chez un proche du demandeur</b>
+    <p>Vous interviendrez chez <b>${esc(pr.first_name)}</b>, ${esc(RELDE[pr.relation] || 'le proche')} de ${esc(pr.demandeur)}. C'est ${esc(pr.demandeur)} qui organise, paie et valide, à distance.</p>
+    ${pr.notes ? `<p class="tiny"><b>Consignes :</b> « ${esc(pr.notes)} »</p>` : ''}
+    <p class="tiny">Nom complet et téléphone vous seront donnés avec l'adresse, une fois la mission payée.</p></div>` : ''}
+  ${pr && mine ? `<div class="card resa"><b>🏡 Demande pour ${esc(pr.first_name)}</b><p class="tiny">${esc(RELDE[pr.relation] || 'Le proche')} · l'intervenant verra vos consignes.</p></div>` : ''}
   ${pourMoi ? `<div class="card resa"><b>🤝 ${esc(m.req?.first_name || 'Le demandeur')} vous redemande</b>
     <p>Cette personne souhaite que ce soit <b>vous</b> qui reveniez. La demande vous est réservée : personne d'autre ne la voit ${jusqua(m.wanted_until)}.</p>
     <p class="tiny">Vous êtes libre. Vous pouvez accepter, proposer votre propre tarif, ou dire que vous n'êtes pas disponible — sans aucune conséquence sur votre compte.</p></div>`
@@ -339,6 +345,10 @@ V.connexion = async () => {
 };
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
+const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
+  conjoint: 'mon conjoint', frere_soeur: 'mon frère / ma sœur', ami: 'un ami', voisin: 'un voisin', autre: 'un proche' };
+const RELDE = { parent: 'la mère ou le père', grand_parent: 'le grand-parent', enfant: "l'enfant",
+  conjoint: 'le conjoint', frere_soeur: 'le frère ou la sœur', ami: "l'ami", voisin: 'le voisin', autre: 'le proche' };
 const hasPw = () => !!S.session?.user?.user_metadata?.has_password;
 
 // Les mots de passe les plus utilisés au monde, et ceux qu'on devine en regardant la personne.
@@ -850,9 +860,34 @@ V.profil = async () => {
     ['#argent', 'monnaie', 'Porte-monnaie'], ['#pseudo', 'avatar', S.com ? 'Pseudo et avatar' : 'Choisir mon pseudo'], ['#notifs', 'cloche', 'Notifications'],
     ['#questionnaire', 'quiz', 'Questionnaire'], ['#motdepasse', 'cle', hasPw() ? 'Mot de passe' : 'Créer mon mot de passe', hasPw() ? '' : '!'], ['#aide', 'aide', 'Comment ça marche'],
     ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération'], ['#caisse', 'mallette', 'Caisse Confia']] : []),
-    ['#cgu', 'livre', 'Infos légales'],
+    ['#proches', 'maison', 'Mes proches'], ['#cgu', 'livre', 'Infos légales'],
   ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>
   <p class="tiny" style="text-align:center;margin:18px 0 4px"><button type="button" class="lien" data-a="closeAsk">Fermer mon compte</button></p>`;
+};
+
+// Organiser une mission chez quelqu'un qui n'utilise pas l'application
+V.proches = async () => {
+  if (!isVerified()) return need('ajouter un proche');
+  const { data: ps } = await sb.from('proches').select('*').order('created_at');
+  S.proches = ps || [];
+  return `<a class="back" href="#profil">← Profil</a><h2>Mes proches</h2>
+  <p class="mut">Pour organiser une aide chez quelqu'un qui n'utilise pas l'application : un parent âgé, un voisin, un enfant. Vous publiez, vous payez, vous suivez et vous validez. La personne n'a qu'à ouvrir la porte.</p>
+  ${S.proches.map(p => `<div class="card"><b>${esc(p.first_name)} ${esc(p.last_name)}</b>
+    <p class="tiny">${esc(REL[p.relation] || 'un proche')} · ${esc(p.address)}, ${esc(p.city)}${p.phone ? ' · ' + esc(p.phone) : ''}</p>
+    ${p.notes ? `<p class="tiny">Consignes : « ${esc(p.notes)} »</p>` : ''}
+    <div class="row2" style="margin-top:10px"><button class="btn alt" data-a="pourProche" data-x="${p.id}">Publier chez ${esc(p.first_name)}</button>
+    <button class="btn alt" data-a="delProche" data-x="${p.id}" data-k="${esc(p.first_name)}">Retirer</button></div></div>`).join('')
+    || '<p class="mut" style="padding:12px 0">Vous n\'avez encore ajouté personne.</p>'}
+  ${S.proches.length >= 5 ? '<p class="tiny">Vous avez atteint les 5 proches.</p>' : `<div class="card"><h3>Ajouter un proche</h3>
+  <div class="row2"><div><label for="nf">Prénom</label><input id="nf" maxlength="40"></div><div><label for="nl">Nom</label><input id="nl" maxlength="40"></div></div>
+  <label for="nr">Qui est-ce ?</label><select id="nr">${Object.entries(REL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+  <label for="nv">Ville</label><input id="nv" maxlength="60" placeholder="Lyon 3e">
+  <label for="na">Adresse exacte</label><input id="na" autocomplete="street-address" maxlength="200">
+  <label for="np2">Son téléphone (facultatif)</label><input id="np2" type="tel" inputmode="tel" placeholder="04 78 ...">
+  <p class="tiny">L'intervenant pourra l'appeler une fois la mission payée, pour prévenir de son arrivée.</p>
+  <label for="nn">Consignes utiles (facultatif)</label><textarea id="nn" maxlength="500" placeholder="Ex. Elle entend mal, sonnez longtemps. Le chien aboie mais il est gentil."></textarea>
+  <label class="accept"><input type="checkbox" id="nok"> <span>Cette personne est au courant et d'accord pour que j'organise des interventions chez elle.</span></label>
+  <div id="enp" class="err"></div><button class="btn" data-a="addProche">Ajouter</button></div>`}`;
 };
 
 // Ce que gagne Confia : visible par l'administrateur seulement (contrôlé aussi par le serveur)
@@ -981,6 +1016,10 @@ V.publier = async () => {
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
+  ${S.proche ? `<div class="card resa"><b>🏡 Chez ${esc(S.proche.first_name)} ${esc(S.proche.last_name)}</b>
+    <p>${esc(REL[S.proche.relation] || 'un proche')} · ${esc(S.proche.address)}, ${esc(S.proche.city)}</p>
+    <p class="tiny">Vous publiez, vous payez, vous suivez et vous validez. ${esc(S.proche.first_name)} n'a qu'à ouvrir la porte. L'intervenant saura qu'il intervient chez un proche et verra vos consignes.</p>
+    <button class="btn alt" data-a="annulerProche">Non, c'est pour moi</button></div>` : ''}
   ${S.wanted ? `<div class="card resa"><b>🤝 Réservée à ${esc(S.wanted.name)}</b>
     <p>Elle sera prévenue dès la publication et aura votre demande pour elle seule pendant 24 h.</p>
     <p class="tiny">Elle reste libre d'accepter, de proposer un autre tarif ou de décliner. Si elle décline ou ne répond pas, votre demande s'ouvre à tous.</p>
@@ -996,8 +1035,9 @@ V.publier = async () => {
   <label for="pd">Autre chose à préciser</label><textarea id="pd" maxlength="2000"></textarea>
   <div class="ask" style="margin-top:16px"><b>Avant de fixer votre prix</b><br>Confia prélève une commission de ${COM} % sur ce montant. L'intervenant reçoit le reste.</div>
   <label for="pp">Prix que vous payez (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60"><p class="tiny" id="pnet" style="margin:6px 0 0"></p>
-  <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e">
-  <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address" value="${esc(S.priv?.postal_address || '')}">
+  <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e" value="${esc(S.proche?.city || '')}"${S.proche ? ' readonly' : ''}>
+  <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address" value="${esc(S.proche ? S.proche.address : (S.priv?.postal_address || ''))}"${S.proche ? ' readonly' : ''}>
+  ${S.proche ? `<p class="tiny">Adresse de ${esc(S.proche.first_name)}. Pour la changer, modifiez la fiche dans <a href="#proches">Mes proches</a>.</p>` : ''}
   <label for="pda">Date</label><input id="pda" type="date" value="${d}">
   <div class="row2"><div><label for="ps">Début</label><input id="ps" type="time" value="10:00"></div><div><label for="pe">Fin</label><input id="pe" type="time" value="12:00"></div></div>
   <label for="ph">Photos (facultatif, 4 max)</label><input id="ph" type="file" accept="image/*" multiple>
@@ -1077,13 +1117,18 @@ V.travail = async id => {
   const { data: j } = await sb.from('jobs').select('*, missions(*)').eq('id', id).single();
   if (!j || j.worker !== S.session?.user.id) return '<p>Mission introuvable.</p>';
   const { data: ad } = await sb.from('mission_private').select('address, lat, lng').eq('mission_id', j.mission_id).maybeSingle();
+  const pj = m0proche(j) ? (await rpc('proche_of_job', { p_job: j.id }).catch(() => null))?.[0] : null;
   const m = j.missions, now = Date.now(), start = Date.parse(m.slot_start), end = Date.parse(m.slot_end);
   S.mapFor = { dest: ad?.lat ? [ad.lat, ad.lng] : null };
   const top = `<a class="back" href="#suivi">← Suivi</a>
     <div id="map" class="map"></div><p id="dist" class="tiny" style="margin:6px 0 0">Localisation en cours…</p>
     <h2>${esc(m.title)}</h2>
     <div class="info"><div><span>Adresse</span><b>${esc(ad?.address || '—')}${ad?.address ? `<br><a class="tiny" href="https://maps.apple.com/?daddr=${encodeURIComponent(ad.address)}" target="_blank" rel="noopener">Itinéraire</a>` : ''}</b></div>
-    <div><span>Créneau</span><b>${slot(m)}</b></div><div><span>Vous recevez</span><b>${eur(j.price_cents - j.fee_cents)}</b></div></div>`;
+    <div><span>Créneau</span><b>${slot(m)}</b></div><div><span>Vous recevez</span><b>${eur(j.price_cents - j.fee_cents)}</b></div></div>
+    ${pj ? `<div class="card resa"><b>🏡 Vous intervenez chez ${esc(pj.first_name)} ${esc(pj.last_name)}</b>
+      <p class="tiny">${esc(RELDE[pj.relation] || 'Le proche')} de ${esc(pj.demandeur)}, qui suit la mission à distance.</p>
+      ${pj.phone ? `<p><a class="btn alt" href="tel:${esc(pj.phone)}">📞 Appeler ${esc(pj.first_name)}</a></p><p class="tiny">Prévenez-la de votre arrivée, cela rassure.</p>` : ''}
+      ${pj.notes ? `<p class="tiny"><b>Consignes :</b> « ${esc(pj.notes)} »</p>` : ''}</div>` : ''}`;
   if (j.status !== 'paid') return top + `<div class="card"><b>${JST[j.status]}</b>${j.started_at ? `<p class="tiny">Commencée à ${hm(j.started_at)}${j.ended_at ? ` · terminée à ${hm(j.ended_at)}` : ''}</p>` : ''}</div>`;
 
   const lateCancel = start - now < 24 * 3600000;
@@ -1352,6 +1397,9 @@ const reload = async () => { await loadMe(); await render(); };
 
 // ───────── Actions ─────────
 const busy = async (btn, f) => { if (btn) btn.disabled = true; try { await f(); } catch (e) { toast(e.message || 'Erreur'); } finally { if (btn && document.contains(btn)) btn.disabled = false; } };
+// Un proche peut avoir un fixe : on accepte tous les indicatifs français
+const m0proche = j => !!j.missions?.proche_id;
+const frPhoneFixe = t => { const d = (t || '').replace(/[\s.\-]/g, ''); if (/^0[1-9]\d{8}$/.test(d)) return '+33' + d.slice(1); if (/^\+33[1-9]\d{8}$/.test(d)) return d; return null; };
 const frPhone = t => { const d = t.replace(/[\s.\-]/g, ''); if (/^0[67]\d{8}$/.test(d)) return '+33' + d.slice(1); if (/^\+33[67]\d{8}$/.test(d)) return d; return null; };
 
 const A = {
@@ -1539,6 +1587,36 @@ const A = {
     sheet('<h3>Votre compte est fermé</h3><p>Vos données personnelles ont été effacées. Merci d\'être passé par Confia.</p>');
   },
 
+  async addProche() {
+    const f = val('nf'), l = val('nl'), v = val('nv'), ad = val('na'), tel = val('np2'), n = val('nn');
+    if (f.length < 2 || l.length < 1) return err('enp', 'Prénom et nom obligatoires.');
+    if (v.length < 2) return err('enp', 'Ville obligatoire.');
+    if (ad.length < 8) return err('enp', 'Adresse exacte obligatoire.');
+    const t = tel ? frPhoneFixe(tel) : null;
+    if (tel && !t) return err('enp', 'Téléphone français à 10 chiffres, ou laissez vide.');
+    if (!$('#nok').checked) return err('enp', 'Cochez la case : cette personne doit être au courant et d\'accord.');
+    const { error } = await sb.from('proches').insert({ owner: S.session.user.id, first_name: f, last_name: l,
+      relation: val('nr'), city: v, address: ad, phone: t, notes: n || null });
+    if (error) return err('enp', /nb_proches|row-level/.test(error.message) ? 'Vous avez atteint les 5 proches.' : 'Ajout impossible, veuillez réessayer.');
+    toast('✓ Proche ajouté'); SEEN.delete('proches'); render();
+  },
+  delProche(x, e, k) {
+    sheet(`<h3>Retirer ${esc(k)} ?</h3><p>Ses coordonnées sont effacées. Les missions déjà faites chez cette personne ne changent pas.</p>
+      <button class="btn red" data-a="delProcheGo" data-x="${x}">Oui, retirer</button>`);
+  },
+  async delProcheGo(x) {
+    await sb.from('proches').delete().eq('id', +x);
+    sheet(''); toast('Proche retiré.'); SEEN.delete('proches'); render();
+  },
+  pourProche(x) {
+    const p = (S.proches || []).find(q => String(q.id) === String(x));
+    if (!p) return;
+    S.proche = p; S.wanted = null;
+    location.hash = '#publier';
+    toast(`Publiez votre demande : elle aura lieu chez ${p.first_name}.`, 5000);
+  },
+  annulerProche() { S.proche = null; render(); },
+
   // Redemander la même personne : on lui réserve la demande et on la prévient tout de suite
   again(x, e, k) {
     S.wanted = { id: x, name: k || 'cette personne' };
@@ -1594,6 +1672,7 @@ const A = {
       requester: S.session.user.id, category: val('pc'), title: t, description: d, price_cents: p, city,
       slot_start: start.toISOString(), slot_end: end.toISOString(), photos,
       ...(S.wanted ? { wanted_worker: S.wanted.id, wanted_until: new Date(Date.now() + 86400000).toISOString() } : {}),
+      ...(S.proche ? { proche_id: S.proche.id } : {}),
     }).select('id').single();
     if (error) return err('ep', /creneau_raisonnable/.test(error.message) ? 'Le créneau doit être dans l\'année qui vient.' : /prix_max/.test(error.message) ? 'Prix maximum : 5 000 €.' : 'Publication refusée : vérifiez votre compte.');
     let geo = {};
@@ -1602,7 +1681,7 @@ const A = {
       if (g[0]) geo = { lat: +g[0].lat, lng: +g[0].lon };
     } catch {}
     await sb.from('mission_private').insert({ mission_id: m.id, address: addr, ...geo });
-    const nom = S.wanted?.name; S.wanted = null;
+    const nom = S.wanted?.name; S.wanted = null; S.proche = null;
     toast(nom ? `Demande publiée et réservée à ${nom} pendant 24 h.` : 'Demande publiée.', nom ? 6000 : 3500);
     location.hash = `#mission-${m.id}`;
   },
