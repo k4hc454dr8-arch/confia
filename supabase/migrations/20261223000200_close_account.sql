@@ -64,6 +64,8 @@ begin
   delete from blocks bl where bl.blocker = uid or bl.blocked = uid;
   delete from invite_codes where user_id = uid;
   delete from job_locations jl using jobs j where j.id = jl.job_id and (j.worker = uid or j.requester = uid);
+  -- Les proches n'ont jamais eu de compte : leurs coordonnées partent avec celui qui les a saisies.
+  delete from proches where owner = uid;
 
   return fichiers;
 end $$;
