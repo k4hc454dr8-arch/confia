@@ -273,3 +273,9 @@ nav a.on{color:light-dark(#002a3d,#ffffff)}
 /* Lien discret pour une action rare et définitive (fermer son compte) */
 .lien{background:none;border:0;padding:4px 8px;font:inherit;color:var(--mut,#777);text-decoration:underline;cursor:pointer}
 .lien:hover,.lien:focus-visible{color:var(--red,#c0392b)}
+
+/* Demande réservée à une personne précise (« je veux que ce soit la même ») */
+.card.resa{border:2px solid var(--mint,#2f9e8f);background:linear-gradient(180deg,#f3fffb,#eafff7)}
+.card.resa b{font-size:17px}
+.card.resa p{margin:8px 0 0}
+.resa-t{color:var(--mint,#2f9e8f);font-weight:700}

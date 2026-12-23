@@ -203,7 +203,8 @@ const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez v
 
 const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.map(g => [g[0], g[0]])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
   ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
-    <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${esc(m.title)}</h3>
+    <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${m.wanted_worker === S.session?.user.id && Date.parse(m.wanted_until) > Date.now() ? '🤝 ' : ''}${esc(m.title)}</h3>
+    ${m.wanted_worker === S.session?.user.id && Date.parse(m.wanted_until) > Date.now() ? '<span class="tiny resa-t">Réservée pour vous</span>' : ''}
     <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`).join('')
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 
@@ -261,12 +262,14 @@ const waitBox = o => { const at = nudgeAt(o), can = Date.now() >= at, on = 'nudg
   ${can || !on ? '' : `<p class="tiny" style="margin:8px 0 0">Relance possible ${new Date(at).toDateString() === new Date().toDateString() ? 'à ' + hm(at) : 'le ' + dt(at)}.</p>`}`; };
 
 V.mission = async id => {
-  const { data: m } = await sb.from('missions').select('*, req:profiles!missions_requester_fkey(*)').eq('id', id).single();
+  const { data: m } = await sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz)').eq('id', id).single();
   if (!m) return `<a class="back" href="#missions">← Missions</a><p>Mission introuvable.</p>`;
   const mine = S.session?.user.id === m.requester;
   let action = '';
   const postuler = `<button class="btn big-go" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Postuler</button>
          <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre prix</button>`;
+  const resa = m.wanted_worker && m.wanted_until && Date.parse(m.wanted_until) > Date.now();
+  const pourMoi = resa && m.wanted_worker === S.session?.user.id;
   if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
   else if (S.me?.excluded) action = `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
@@ -280,12 +283,21 @@ V.mission = async id => {
     action = !o && clash ? `<div class="lock"><h3>Créneau déjà pris</h3><p class="mut">Vous avez déjà la mission « ${esc(clash.title)} » (${slot(clash)}). Une seule mission à la fois, avec au moins 20 minutes libres entre deux missions.</p></div>`
       : o?.status === 'pending' ? `<div class="card">${waitBox(o)}</div>`
       : o ? `<div class="card"><b>${{accepted:'Candidature acceptée',refused:'Candidature refusée',withdrawn:'Candidature retirée'}[o.status]}</b><p class="tiny">Vous recevez : ${eur(net(o.price_cents))}</p><a class="btn" href="#suivi">Voir le suivi</a></div>`
+      : pourMoi ? `<button class="btn big-go" data-a="apply" data-x="${m.id}" data-k="${m.price_cents}">Oui, j'y retourne</button>
+         <button class="btn alt" data-a="counter" data-x="${m.id}" data-k="${m.price_cents}">Proposer un autre tarif</button>
+         <button class="btn alt" data-a="refuseWanted" data-x="${m.id}">Je ne peux pas cette fois</button>`
       : postuler;
   }
   if (m.status === 'open' && S.com?.joined) action += `<button class="btn alt" data-a="shareMission" data-x="${m.id}" data-k="${mine ? 1 : ''}">💬 Partager à la communauté</button>`;
   return `<a class="back" href="#missions">← Missions</a>
   ${m.photos?.length ? `<div class="ill"><img src="${esc(m.photos[0])}" alt="Photo de la mission"></div>` : ''}
   <p class="tiny" style="margin:12px 0 0">${CATS[m.category]}</p><h2>${esc(m.title)}</h2>
+  ${pourMoi ? `<div class="card resa"><b>🤝 ${esc(m.req?.first_name || 'Le demandeur')} vous redemande</b>
+    <p>Cette personne souhaite que ce soit <b>vous</b> qui reveniez. La demande vous est réservée : personne d'autre ne la voit ${jusqua(m.wanted_until)}.</p>
+    <p class="tiny">Vous êtes libre. Vous pouvez accepter, proposer votre propre tarif, ou dire que vous n'êtes pas disponible — sans aucune conséquence sur votre compte.</p></div>`
+    : mine && resa ? `<div class="card resa"><b>🤝 Réservée à ${esc(S.wantedName || 'la personne choisie')}</b>
+    <p>Elle est prévenue et a la demande pour elle seule ${jusqua(m.wanted_until)}. Si elle refuse ou ne répond pas, votre demande s'ouvre automatiquement à tous.</p></div>`
+    : mine && m.wanted_answer === 'refuse' ? `<div class="card"><b>La personne redemandée n'était pas disponible</b><p class="tiny">Votre demande est ouverte à tous les intervenants.</p></div>` : ''}
   <div class="card who">${av(m.req)}<div style="flex:1"><b>${nm(m.req)}</b>
     <span class="tiny">${starTxt(m.req)} · ${m.req?.missions_done || 0} missions</span>${ficheLink(m.req)}</div>
     <span class="badge">Vérifié ${pct(m.req)} %</span></div>
@@ -325,6 +337,8 @@ V.connexion = async () => {
   ${S.mailSent ? mailCodeBox(S.email) : ''}
   <p style="text-align:center;margin-top:20px">Pas encore de compte ? <a href="#inscription"><b>S'inscrire</b></a></p>`;
 };
+const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
+  return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const hasPw = () => !!S.session?.user?.user_metadata?.has_password;
 
 // Les mots de passe les plus utilisés au monde, et ceux qu'on devine en regardant la personne.
@@ -967,6 +981,10 @@ V.publier = async () => {
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
+  ${S.wanted ? `<div class="card resa"><b>🤝 Réservée à ${esc(S.wanted.name)}</b>
+    <p>Elle sera prévenue dès la publication et aura votre demande pour elle seule pendant 24 h.</p>
+    <p class="tiny">Elle reste libre d'accepter, de proposer un autre tarif ou de décliner. Si elle décline ou ne répond pas, votre demande s'ouvre à tous.</p>
+    <button class="btn alt" data-a="annulerWanted">Ouvrir à tout le monde tout de suite</button></div>` : ''}
   <label>1. Quel type d'aide ?</label>
   <div class="choix ic" id="pg">${GROUPS.map(([g, , d], i) => `<button data-a="pickGroup" data-x="${i}">${ico(d)}<span>${g}</span></button>`).join('')}</div>
   <p class="tiny">Non proposés sur Confia : soins, garde d'enfants, transport de personnes, travaux de gaz ou d'électricité, et toute prestation à caractère sexuel.</p>
@@ -1037,6 +1055,7 @@ V.suivi = async () => {
       ${reviewNote(j, j.worker_p)}
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
     ${rateBtn(j, j.worker_p)}
+    ${j.status === 'released' ? `<button class="btn alt" data-a="again" data-x="${j.worker}" data-k="${esc(j.worker_p?.first_name || '')}">🤝 Redemander ${nm(j.worker_p)}</button>` : ''}
   </div>`;
   const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending').sort((a, b) => (b.w?.score || 0) - (a.w?.score || 0));
     return `<div class="card"><span class="badge o">Ouverte</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · ${eur(m.price_cents)}</p>
@@ -1520,6 +1539,28 @@ const A = {
     sheet('<h3>Votre compte est fermé</h3><p>Vos données personnelles ont été effacées. Merci d\'être passé par Confia.</p>');
   },
 
+  // Redemander la même personne : on lui réserve la demande et on la prévient tout de suite
+  again(x, e, k) {
+    S.wanted = { id: x, name: k || 'cette personne' };
+    S.wantedName = S.wanted.name;
+    location.hash = '#publier';
+    toast(`Publiez votre demande : elle sera réservée à ${S.wanted.name} pendant 24 h.`, 6000);
+  },
+  annulerWanted() { S.wanted = null; S.wantedName = null; render(); },
+  async refuseWanted(x) {
+    sheet(`<h3>Vous n'êtes pas disponible ?</h3>
+      <p>Pas de souci, et aucune conséquence sur votre compte : ce n'est pas une annulation.</p>
+      <p class="tiny">Le demandeur sera prévenu et sa demande s'ouvrira aussitôt aux autres intervenants.</p>
+      <label for="rw">Un mot pour lui (facultatif)</label>
+      <textarea id="rw" maxlength="200" placeholder="Ex. Je suis en vacances cette semaine-là."></textarea>
+      <button class="btn red" data-a="refuseWantedGo" data-x="${x}">Confirmer que je ne peux pas</button>`);
+  },
+  async refuseWantedGo(x) {
+    await rpc('wanted_refuse', { p_mission: +x, p_raison: val('rw') || null });
+    sheet(''); toast('C\'est noté, le demandeur est prévenu.', 5000);
+    SEEN.clear(); location.hash = '#missions'; render();
+  },
+
   logoutAsk() { sheet('<h3>Se déconnecter ?</h3><p>Il faudra votre email et votre mot de passe pour revenir.</p><button class="btn red" data-a="logout">Oui, me déconnecter</button>'); },
   async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut({ scope: 'local' }); // ce téléphone seulement, pas les autres
     SEEN.clear(); location.hash = '#accueil'; await reload(); },
@@ -1552,6 +1593,7 @@ const A = {
     const { data: m, error } = await sb.from('missions').insert({
       requester: S.session.user.id, category: val('pc'), title: t, description: d, price_cents: p, city,
       slot_start: start.toISOString(), slot_end: end.toISOString(), photos,
+      ...(S.wanted ? { wanted_worker: S.wanted.id, wanted_until: new Date(Date.now() + 86400000).toISOString() } : {}),
     }).select('id').single();
     if (error) return err('ep', /creneau_raisonnable/.test(error.message) ? 'Le créneau doit être dans l\'année qui vient.' : /prix_max/.test(error.message) ? 'Prix maximum : 5 000 €.' : 'Publication refusée : vérifiez votre compte.');
     let geo = {};
@@ -1560,7 +1602,9 @@ const A = {
       if (g[0]) geo = { lat: +g[0].lat, lng: +g[0].lon };
     } catch {}
     await sb.from('mission_private').insert({ mission_id: m.id, address: addr, ...geo });
-    toast('Demande publiée.'); location.hash = `#mission-${m.id}`;
+    const nom = S.wanted?.name; S.wanted = null;
+    toast(nom ? `Demande publiée et réservée à ${nom} pendant 24 h.` : 'Demande publiée.', nom ? 6000 : 3500);
+    location.hash = `#mission-${m.id}`;
   },
 
   // Avant de postuler : on dit simplement ce qu'il manque, et on y emmène

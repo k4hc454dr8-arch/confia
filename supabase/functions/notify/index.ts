@@ -6,6 +6,7 @@ const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
 const FROM = Deno.env.get("RESEND_FROM") ?? "Confia <notifications@confia-service.fr>";
+const quand = (d: string) => new Date(d).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
 const eur = (c: number) => (c / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
@@ -128,6 +129,36 @@ Deno.serve(async (req) => {
       const { data: p } = await admin.from("profiles_private").select("address_status").eq("id", ev.id).single();
       if (p?.address_status === "ok") await send(ev.id, "Votre domicile est vérifié ✓", ["Votre justificatif de domicile est accepté."], "Voir mon profil", "profil");
       if (p?.address_status === "rejected") await send(ev.id, "Votre justificatif est refusé", ["Envoyez un nouveau justificatif de domicile pour continuer à utiliser Confia."], "Envoyer un document", "inscription");
+    }
+
+    // Un demandeur souhaite reprendre la même personne : elle est prévenue tout de suite
+    if (ev.type === "wanted") {
+      const { data: m } = await admin.from("missions")
+        .select("title, requester, price_cents, slot_start, wanted_worker, city").eq("id", ev.id).single();
+      if (m?.wanted_worker) {
+        const r = await firstName(m.requester);
+        const net = m.price_cents - Math.round(m.price_cents * 0.15);
+        await send(m.wanted_worker, `${r} vous redemande`, [
+          `<b>${esc(r)}</b> souhaite que ce soit <b>vous</b> qui reveniez pour « ${esc(m.title)} », le ${quand(m.slot_start)}.`,
+          `Vous recevriez <b>${eur(net)}</b>.`,
+          "Cette demande vous est réservée pendant 24 heures : personne d'autre ne la voit.",
+          "Vous êtes libre : acceptez, refusez, ou proposez votre propre tarif.",
+        ], "Voir la demande", `mission-${ev.id}`);
+      }
+    }
+
+    // La personne redemandée a décliné : le demandeur est prévenu et la demande s'ouvre
+    if (ev.type === "wanted_refuse") {
+      const { data: m } = await admin.from("missions")
+        .select("title, requester, wanted_worker").eq("id", ev.id).single();
+      if (m) {
+        const w = await firstName(m.wanted_worker);
+        await send(m.requester, `${w} n'est pas disponible`, [
+          `${esc(w)} ne peut pas reprendre « ${esc(m.title)} ».`,
+          ev.raison ? `Son message : « ${esc(String(ev.raison))} »` : "",
+          "Votre demande vient d'être ouverte à tous les intervenants.",
+        ].filter(Boolean), "Voir ma demande", `mission-${ev.id}`);
+      }
     }
 
     if (ev.type === "offer") {
