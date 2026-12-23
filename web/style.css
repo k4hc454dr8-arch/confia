@@ -269,3 +269,7 @@ nav a.on{color:light-dark(#002a3d,#ffffff)}
 .todo{background:#ffe08a;color:#4d3a05;padding:1px 6px;border-radius:6px;font-weight:600}.lnav{margin:-6px 0 10px}.lnav a{color:var(--acc)}
 .accept{display:flex;gap:12px;align-items:flex-start;margin:16px 0 0;font-size:15px;line-height:1.4}.accept input{width:26px;height:26px;min-height:0;flex:none;margin:0;accent-color:#12b562}.accept a{color:var(--acc)}
 .unit{display:flex;align-items:center;gap:10px}.unit input{flex:1}.unit span{color:var(--mut);font-size:15px}.qsum{margin-top:14px;padding:12px 14px;border-radius:16px;background:light-dark(#eef7f1,#16281e);font-size:15px;line-height:1.5}.qsum:empty{display:none}
+
+/* Lien discret pour une action rare et définitive (fermer son compte) */
+.lien{background:none;border:0;padding:4px 8px;font:inherit;color:var(--mut,#777);text-decoration:underline;cursor:pointer}
+.lien:hover,.lien:focus-visible{color:var(--red,#c0392b)}

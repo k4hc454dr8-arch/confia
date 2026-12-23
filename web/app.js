@@ -762,6 +762,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <div class="card"><h3>Vos droits</h3><p>Vous pouvez demander à voir vos données, à les corriger, à les effacer, à les récupérer dans un fichier, à limiter leur utilisation, ou vous opposer à certains traitements. Vous pouvez aussi donner des instructions sur ce qu'il advient de vos données après votre décès.</p>
 <p>Écrivez à ${MAIL}. Nous répondons sous un mois. Une pièce d'identité peut vous être demandée en cas de doute.</p>
 <p>Certaines données ne peuvent pas être effacées tant que la loi nous oblige à les garder, par exemple les factures.</p>
+<p><b>Fermer votre compte.</b> Vous pouvez le faire vous-même, à tout moment, en bas de la page <b>Mon profil</b>. Vos nom, téléphone, date et lieu de naissance, adresse, justificatif de domicile, photo, pseudo, messages privés et amis sont effacés immédiatement. La fermeture est refusée tant qu'une demande, une candidature ou une mission est en cours, pour protéger l'autre personne. Si un carton vous a été attribué, nous conservons une empreinte chiffrée de votre identité, sans votre nom, uniquement pour empêcher la création d'un nouveau compte.</p>
 <p>Si notre réponse ne vous convient pas, vous pouvez saisir la CNIL, 3 place de Fontenoy, 75007 Paris, ou cnil.fr.</p></div>
 <div class="card"><h3>Cookies</h3><p>Confia n'utilise aucun cookie publicitaire et ne mesure pas votre audience. L'application garde seulement sur votre téléphone ce qu'il faut pour vous maintenir connecté. Ces éléments sont indispensables au fonctionnement du service et ne nécessitent pas votre consentement.</p></div>
 <div class="card"><h3>Sécurité</h3><p>Les échanges sont chiffrés. Les mots de passe sont enregistrés sous une forme illisible. L'accès aux données est limité et contrôlé. En cas de fuite de données vous concernant, vous serez prévenu si elle présente un risque élevé pour vous.</p></div>`;
@@ -818,7 +819,8 @@ V.profil = async () => {
     ['#questionnaire', 'quiz', 'Questionnaire'], ['#motdepasse', 'cle', hasPw() ? 'Mot de passe' : 'Créer mon mot de passe', hasPw() ? '' : '!'], ['#aide', 'aide', 'Comment ça marche'],
     ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération'], ['#caisse', 'mallette', 'Caisse Confia']] : []),
     ['#cgu', 'livre', 'Infos légales'],
-  ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>`;
+  ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>
+  <p class="tiny" style="text-align:center;margin:18px 0 4px"><button type="button" class="lien" data-a="closeAsk">Fermer mon compte</button></p>`;
 };
 
 // Ce que gagne Confia : visible par l'administrateur seulement (contrôlé aussi par le serveur)
@@ -1472,6 +1474,33 @@ const A = {
     btn.firstElementChild.textContent = S.fold ? 'Masquer le détail' : 'Voir le détail';
     S.fold ? $('#pdet').removeAttribute('aria-hidden') : $('#pdet').setAttribute('aria-hidden', 'true');
   },
+  async closeAsk() {
+    const b = await rpc('close_blockers').catch(() => null);
+    const n = (b?.demandes || 0) + (b?.candidatures || 0) + (b?.missions || 0);
+    if (b?.admin) return sheet('<h3>Fermer mon compte</h3><p>Un compte administrateur ne peut pas être fermé depuis l\'application.</p>');
+    if (n) return sheet(`<h3>Pas tout de suite</h3><p>Il reste ${n === 1 ? 'une chose' : n + ' choses'} en cours sur votre compte :</p>
+      <ul>${[[b.demandes, 'demande publiée', 'demandes publiées'], [b.candidatures, 'candidature en attente', 'candidatures en attente'], [b.missions, 'mission en cours', 'missions en cours']]
+        .filter(([c]) => c > 0).map(([c, u, p]) => `<li>${c} ${c > 1 ? p : u}</li>`).join('')}</ul>
+      <p>Terminez-les ou annulez-les d'abord. C'est la garantie que personne ne disparaît avec l'argent ou le travail de quelqu'un d'autre.</p>`);
+    sheet(`<h3>Fermer mon compte</h3>
+      <p><b>Ce qui est effacé :</b> votre nom, votre téléphone, votre date et votre lieu de naissance, votre adresse, votre justificatif de domicile, votre photo, votre pseudo, vos messages privés et vos amis.</p>
+      <p><b>Ce qui reste :</b> les factures des missions terminées, que la loi oblige à conserver, et vos messages dans le chat public, qui ne seront plus reliés à votre nom.</p>
+      <p><b>C'est définitif.</b> Vous ne pourrez plus vous connecter avec cette adresse e-mail.</p>
+      <p class="tiny">Si de l'argent vous attend dans votre porte-monnaie, virez-le avant de fermer.</p>
+      <label for="cfm">Écrivez FERMER pour confirmer</label><input id="cfm" autocapitalize="characters" autocomplete="off" placeholder="FERMER">
+      <button class="btn red" data-a="closeGo">Fermer définitivement mon compte</button>`);
+  },
+  async closeGo(x, e, k, btn) {
+    const v = ($('#cfm')?.value || '').trim().toUpperCase();
+    if (v !== 'FERMER') return toast('Écrivez FERMER pour confirmer.');
+    btn.textContent = 'Fermeture…';
+    await fn('close-account', { confirm: 'FERMER' });
+    try { const sub = await pushSub(); if (sub) await rpc('push_drop', { p_endpoint: sub.endpoint }); } catch {}
+    await sb.auth.signOut({ scope: 'local' });
+    SEEN.clear(); location.hash = '#accueil'; await reload();
+    sheet('<h3>Votre compte est fermé</h3><p>Vos données personnelles ont été effacées. Merci d\'être passé par Confia.</p>');
+  },
+
   logoutAsk() { sheet('<h3>Se déconnecter ?</h3><p>Il faudra votre email et votre mot de passe pour revenir.</p><button class="btn red" data-a="logout">Oui, me déconnecter</button>'); },
   async logout() { try { const s = await pushSub(); if (s) await rpc('push_drop', { p_endpoint: s.endpoint }); } catch {} await sb.auth.signOut({ scope: 'local' }); // ce téléphone seulement, pas les autres
     SEEN.clear(); location.hash = '#accueil'; await reload(); },

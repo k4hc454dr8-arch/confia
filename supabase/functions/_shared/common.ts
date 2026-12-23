@@ -185,7 +185,9 @@ export async function applyIdentity(sessionId: string) {
     const bytes = new TextEncoder().encode(`${norm(o.last_name)}|${norm(o.first_name)}|${dob}`);
     hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).map((b) => b.toString(16).padStart(2, "0")).join("");
     const { data: other } = await admin.from("profiles_private").select("id").eq("identity_hash", hash).neq("id", uid).maybeSingle();
-    if (other) {
+    // Un compte fermé après un carton ne peut pas revenir sous une autre adresse
+    const { data: ferme } = await admin.from("closed_identities").select("identity_hash").eq("identity_hash", hash).maybeSingle();
+    if (other || ferme) {
       await admin.from("profiles_private").update({ identity_status: "duplicate" }).eq("id", uid);
       return "duplicate";
     }

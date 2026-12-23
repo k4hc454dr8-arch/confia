@@ -91,7 +91,9 @@ async function finish(b: any) {
   if (v.livemode && o.last_name && o.first_name && o.dob) {
     hash = await sha(`${norm(o.last_name)}|${norm(o.first_name)}|${o.dob.year}-${o.dob.month}-${o.dob.day}`);
     const { data: other } = await db.from("profiles_private").select("id").eq("identity_hash", hash).maybeSingle();
-    if (other) { await db.from("signups").update({ status: "duplicate" }).eq("id", s.id); return json({ status: "duplicate" }); }
+    // Un compte fermé après un carton ne peut pas revenir sous une autre adresse
+    const { data: ferme } = await db.from("closed_identities").select("identity_hash").eq("identity_hash", hash).maybeSingle();
+    if (other || ferme) { await db.from("signups").update({ status: "duplicate" }).eq("id", s.id); return json({ status: "duplicate" }); }
   }
   await db.from("signups").update({
     status: "identity_ok", identity_hash: hash,
