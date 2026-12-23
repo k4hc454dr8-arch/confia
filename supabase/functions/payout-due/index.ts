@@ -1,0 +1,85 @@
+// L'argent ne peut pas rester plus de 90 jours sur le compte Stripe d'un intervenant (règle Stripe, France).
+// Cette fonction tourne chaque jour : elle prévient à 60 jours, puis vire l'argent automatiquement à 75 jours.
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+const JOUR = 86400, RAPPEL = 60 * JOUR, AUTO = 75 * JOUR;
+const eur = (l: any[] | undefined) => (l ?? []).filter((x: any) => x.currency === "eur").reduce((s: number, x: any) => s + x.amount, 0);
+
+async function stripe(account: string, method: string, path: string, form?: Record<string, string>, idem?: string) {
+  const r = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", "Stripe-Account": account,
+      ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}), ...(idem ? { "Idempotency-Key": idem } : {}),
+    },
+    body: form ? new URLSearchParams(form).toString() : undefined,
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(`Stripe ${r.status} ${path}: ${JSON.stringify(d?.error ?? d).slice(0, 400)}`);
+  return d;
+}
+
+const notify = (type: string, id: string, extra: Record<string, unknown> = {}) =>
+  db.from("app_config").select("value").eq("key", "cron_secret").single().then(({ data }) =>
+    fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/notify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-cron-secret": String(data?.value ?? "") },
+      body: JSON.stringify({ type, id, ...extra }),
+    }).catch((e) => console.error("notify", String(e).slice(0, 200))));
+
+// Depuis quand l'argent attend : le plus ancien encaissement qui suit le dernier virement.
+// Sur le compte de l'intervenant, l'argent reçu apparaît en « payment » ; « advance » correspond à un virement instantané déjà payé.
+async function depuis(account: string) {
+  const [po, tx] = await Promise.all([
+    stripe(account, "GET", "payouts?limit=1"),
+    stripe(account, "GET", "balance_transactions?limit=100"),
+  ]);
+  const dernier = po.data?.[0]?.created ?? 0;
+  const entrees = (tx.data ?? [])
+    .filter((t: any) => t.created > dernier && t.amount > 0 && (t.type === "payment" || t.type === "transfer"))
+    .map((t: any) => t.created as number);
+  return entrees.length ? Math.min(...entrees) : null;
+}
+
+Deno.serve(async (req) => {
+  const { data: cfg } = await db.from("app_config").select("value").eq("key", "cron_secret").single();
+  if (!cfg?.value || req.headers.get("x-cron-secret") !== cfg.value) return new Response("non", { status: 401 });
+
+  const body = await req.json().catch(() => ({} as any));
+  const { data: gens } = await db.from("profiles_private")
+    .select("id, stripe_account_id, payouts_enabled, payout_warned_at").not("stripe_account_id", "is", null);
+  const now = Math.floor(Date.now() / 1000), out: Record<string, unknown>[] = [];
+
+  for (const p of gens ?? []) {
+    try {
+      const b = await stripe(p.stripe_account_id!, "GET", "balance");
+      const dispo = eur(b.available), attente = eur(b.pending);
+      if (dispo + attente <= 0) continue;
+      const debut = await depuis(p.stripe_account_id!);
+      if (!debut) continue;
+      const age = now - debut;
+      if (body.dry) { out.push({ id: p.id, jours: Math.round(age / JOUR), dispo, attente, banque: !!p.payouts_enabled }); continue; }
+      if (age < RAPPEL) continue;
+
+      // un seul message par semaine et par personne
+      const prevenu = p.payout_warned_at ? (now - Math.floor(new Date(p.payout_warned_at).getTime() / 1000)) : Infinity;
+
+      if (age >= AUTO && p.payouts_enabled && dispo > 0) {
+        await stripe(p.stripe_account_id!, "POST", "payouts",
+          { amount: String(dispo), currency: "eur", description: "Virement automatique Confia" },
+          `auto-${p.id}-${Math.floor(debut / JOUR)}`);
+        await db.from("profiles_private").update({ payout_warned_at: new Date().toISOString() }).eq("id", p.id);
+        await notify("payout_auto", p.id, { amount: dispo });
+        out.push({ id: p.id, action: "vire", dispo });
+      } else if (prevenu > 7 * JOUR) {
+        await db.from("profiles_private").update({ payout_warned_at: new Date().toISOString() }).eq("id", p.id);
+        await notify("payout_warn", p.id, { amount: dispo + attente, bank: !!p.payouts_enabled, jours: Math.max(0, Math.round((90 * JOUR - age) / JOUR)) });
+        out.push({ id: p.id, action: "rappel", jours: Math.round((90 * JOUR - age) / JOUR) });
+      }
+    } catch (e) { console.error("payout-due", p.id, String(e).slice(0, 300)); }
+  }
+  return json({ ok: true, traite: (gens ?? []).length, out });
+});

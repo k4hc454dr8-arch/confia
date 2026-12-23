@@ -103,6 +103,19 @@ Deno.serve(async (req) => {
       await send(to, ev.type === "friend_ask" ? `${await pseudo(from)} veut vous ajouter en ami` : `${await pseudo(from)} a accepté votre demande`,
         [ev.type === "friend_ask" ? "Touchez pour accepter ou refuser." : "Vous pouvez maintenant vous écrire."], "Voir", "communaute-amis", { quiet: true });
     }
+    if (ev.type === "payout_auto") {
+      await send(ev.id, "Votre argent a été viré sur votre compte", [
+        `Pour respecter les règles de notre prestataire de paiement, l'argent ne peut pas rester plus de 90 jours dans votre porte-monnaie. <b>${(Number(ev.amount) / 100).toFixed(2).replace(".", ",")} €</b> viennent donc d'être virés sur votre compte bancaire.`,
+        "Vous n'avez rien à faire. Le virement arrive en général sous 1 à 3 jours ouvrés.",
+      ], "Voir mon porte-monnaie", "argent");
+    }
+    if (ev.type === "payout_warn") {
+      await send(ev.id, ev.bank ? "Pensez à virer l'argent de votre porte-monnaie" : "Ajoutez votre compte bancaire pour être payé", [
+        ev.bank
+          ? `Il reste de l'argent dans votre porte-monnaie depuis un moment. Virez-le quand vous voulez : sans action de votre part, il sera viré automatiquement sur votre compte bancaire dans ${esc(ev.jours)} jours environ.`
+          : `Vous avez de l'argent qui vous attend, mais aucun compte bancaire n'est enregistré. <b>Ajoutez-le pour pouvoir le recevoir</b> : sans compte bancaire, cet argent ne peut pas vous être versé.`,
+      ], ev.bank ? "Voir mon porte-monnaie" : "Ajouter mon compte bancaire", ev.bank ? "argent" : "versements");
+    }
     if (ev.type === "job_started") {
       const { data: j } = await admin.from("jobs").select("requester, worker, missions(title)").eq("id", ev.id).single();
       if (j) await send(j.requester, "La mission a commencé", [`${esc(await firstName(j.worker))} vient de commencer « ${esc((j as any).missions.title)} ».`], "Suivre la mission", "suivi", { quiet: true });
