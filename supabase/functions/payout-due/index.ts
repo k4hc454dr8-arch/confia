@@ -33,15 +33,25 @@ const notify = (type: string, id: string, extra: Record<string, unknown> = {}) =
 // Depuis quand l'argent attend : le plus ancien encaissement qui suit le dernier virement.
 // Sur le compte de l'intervenant, l'argent reçu apparaît en « payment » ; « advance » correspond à un virement instantané déjà payé.
 async function depuis(account: string) {
-  const [po, tx] = await Promise.all([
-    stripe(account, "GET", "payouts?limit=1"),
-    stripe(account, "GET", "balance_transactions?limit=100"),
-  ]);
+  const po = await stripe(account, "GET", "payouts?limit=1");
   const dernier = po.data?.[0]?.created ?? 0;
-  const entrees = (tx.data ?? [])
-    .filter((t: any) => t.created > dernier && t.amount > 0 && (t.type === "payment" || t.type === "transfer"))
-    .map((t: any) => t.created as number);
-  return entrees.length ? Math.min(...entrees) : null;
+  // Stripe renvoie les mouvements du plus récent au plus ancien, 100 par page.
+  // Ne lire que la première page ferait croire que l'argent est plus récent
+  // qu'il ne l'est, et le virement automatique partirait trop tard.
+  let plusAncien: number | null = null, apres = "", pages = 0;
+  while (pages++ < 20) {
+    const tx = await stripe(account, "GET", `balance_transactions?limit=100${apres}`);
+    const lot = tx.data ?? [];
+    for (const t of lot) {
+      if (t.created > dernier && t.amount > 0 && (t.type === "payment" || t.type === "transfer")) {
+        if (plusAncien === null || t.created < plusAncien) plusAncien = t.created;
+      }
+    }
+    // Inutile de remonter plus loin : tout le reste précède le dernier virement.
+    if (!tx.has_more || !lot.length || lot[lot.length - 1].created <= dernier) break;
+    apres = `&starting_after=${lot[lot.length - 1].id}`;
+  }
+  return plusAncien;
 }
 
 Deno.serve(async (req) => {
