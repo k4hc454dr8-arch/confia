@@ -1539,6 +1539,7 @@ const A = {
     if (t.length < 5) return err('ep', 'Titre trop court.');
     if (d.length < 10) return err('ep', 'Répondez à au moins une précision, ou décrivez la mission.');
     if (!(p >= 500)) return err('ep', 'Prix minimum : 5 €.');
+    if (p > 500000) return err('ep', 'Prix maximum : 5 000 €. Vérifiez que vous n\'avez pas tapé un zéro de trop.');
     if (!city || !addr) return err('ep', 'Ville et adresse obligatoires.');
     if (isNaN(start) || !(end > start)) return err('ep', "L'heure de fin doit être après le début.");
     if (start < new Date()) return err('ep', 'Le créneau doit être dans le futur.');
@@ -1552,7 +1553,7 @@ const A = {
       requester: S.session.user.id, category: val('pc'), title: t, description: d, price_cents: p, city,
       slot_start: start.toISOString(), slot_end: end.toISOString(), photos,
     }).select('id').single();
-    if (error) return err('ep', 'Publication refusée : vérifiez votre compte.');
+    if (error) return err('ep', /creneau_raisonnable/.test(error.message) ? 'Le créneau doit être dans l\'année qui vient.' : /prix_max/.test(error.message) ? 'Prix maximum : 5 000 €.' : 'Publication refusée : vérifiez votre compte.');
     let geo = {};
     try {
       const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q=${encodeURIComponent(addr + ', ' + city)}`)).json();
@@ -1585,6 +1586,7 @@ const A = {
   async sendCounter(x) {
     const n = Math.round(parseFloat(val('cp').replace(',', '.')) * 100);
     if (!(n >= net(500))) return err('ecp', `Minimum : ${eur(net(500))}.`);
+    if (gross(n) > 500000) return err('ecp', `Maximum : ${eur(net(500000))}. Vérifiez que vous n'avez pas tapé un zéro de trop.`);
     const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: gross(n), message: val('cm') || null });
     if (error) return err('ecp', /créneau/.test(error.message) ? error.message : 'Proposition impossible.');
     wantSet(null); sheet(''); toast(`✓ Proposition envoyée : vous recevrez ${eur(n)} si elle est acceptée.`, 5000); render();
