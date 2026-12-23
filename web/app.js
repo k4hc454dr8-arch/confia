@@ -223,10 +223,11 @@ V.accueil = async () => {
   return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
-  ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
   ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
   <div class="points"><a href="#score">${ico('etoile')}<span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
-  <div class="tiles"><a class="com" href="#communaute">${ico('bulles')}<span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>${tiles.map(([h, t, d, p]) => `<a class="tile t-${h}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>`;
+  <div class="tiles">${tiles.map(([h, t, d, p]) => `<a class="tile t-${h}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>
+  ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
+  <a class="com" href="#communaute">${ico('bulles')}<span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>`;
 };
 
 V.missions = async () => {
