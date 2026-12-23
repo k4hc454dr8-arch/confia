@@ -1675,7 +1675,9 @@ const A = {
       ...(S.wanted ? { wanted_worker: S.wanted.id, wanted_until: new Date(Date.now() + 86400000).toISOString() } : {}),
       ...(S.proche ? { proche_id: S.proche.id } : {}),
     }).select('id').single();
-    if (error) return err('ep', /creneau_raisonnable/.test(error.message) ? 'Le créneau doit être dans l\'année qui vient.' : /prix_max/.test(error.message) ? 'Prix maximum : 5 000 €.' : 'Publication refusée : vérifiez votre compte.');
+    if (error) return err('ep', /redemander/.test(error.message) ? error.message
+      : /plus disponible/.test(error.message) ? error.message
+      : /creneau_raisonnable/.test(error.message) ? 'Le créneau doit être dans l\'année qui vient.' : /prix_max/.test(error.message) ? 'Prix maximum : 5 000 €.' : 'Publication refusée : vérifiez votre compte.');
     let geo = {};
     try {
       const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q=${encodeURIComponent(addr + ', ' + city)}`)).json();
