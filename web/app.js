@@ -204,8 +204,8 @@ const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez v
 const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.map(g => [g[0], g[0]])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
   ${(list || []).map(m => { const pourMoi = m.wanted_worker === S.session?.user.id && Date.parse(m.wanted_until) > Date.now();
     return `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
-    <span class="mt">${pourMoi ? '🤝 ' : ''}${esc(m.title)}${pourMoi ? ' <span class="resa-t">· réservée pour vous</span>' : ''}</span>
-    <span class="tiny">${esc(m.city)} · ${slotCourt(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`; }).join('')
+    <span class="mt">${pourMoi ? '🤝 ' : ''}${esc(m.title)}</span>
+    <span class="tiny">${pourMoi ? '<b class="resa-t">Réservée pour vous</b> · ' : ''}${esc(m.city)} · ${slotCourt(m)}${pourMoi ? '' : ' · ' + starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`; }).join('')
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 
 // Accueil d'une personne connectée : de grosses icônes, une action par case
@@ -526,7 +526,8 @@ V.argent = async () => {
     : w.available < 100 && w.instant_fee ? `<p class="tiny">Virement classique gratuit${w.next ? ` à partir du ${day(w.next)}` : ' bientôt disponible'}.</p>`
     : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
   ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
-  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Si vous oubliez de le virer, il part tout seul sur votre compte bancaire au bout de 75 jours : notre prestataire de paiement ne peut pas le garder plus de 90 jours. <a href="#versements">Changer de compte bancaire</a> Les sommes que vous recevez sont un revenu : c'est à vous de le déclarer, auprès de <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et de <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p>`;
+  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Si vous oubliez de le virer, il part tout seul sur votre compte bancaire au bout de 75 jours : notre prestataire de paiement ne peut pas le garder plus de 90 jours. <a href="#versements">Changer de compte bancaire</a>.</p>
+  <p class="tiny">Les sommes que vous recevez sont un revenu : c'est à vous de le déclarer, auprès de <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et de <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p>`;
 };
 
 // ───────── Score ─────────
@@ -878,7 +879,7 @@ V.proches = async () => {
   return `<a class="back" href="#profil">← Profil</a><h2>Mes proches</h2>
   <p class="mut">Pour organiser une aide chez quelqu'un qui n'utilise pas l'application : un parent âgé, un voisin, un enfant. Vous publiez, vous payez, vous suivez et vous validez. La personne n'a qu'à ouvrir la porte.</p>
   ${S.proches.map(p => `<div class="card"><b>${esc(p.first_name)} ${esc(p.last_name)}</b>
-    <p class="tiny">${esc(REL[p.relation] || 'un proche')} · ${esc(p.address)}, ${esc(p.city)}${p.phone ? ' · ' + esc(p.phone) : ''}</p>
+    <p class="tiny">${esc(REL[p.relation] || 'un proche')} · ${esc(p.address)}, ${esc(p.city)}${p.phone ? ' · ' + esc(telLisible(p.phone)) : ''}</p>
     ${p.notes ? `<p class="tiny">Consignes : « ${esc(p.notes)} »</p>` : ''}
     <div class="row2" style="margin-top:10px"><button class="btn alt" data-a="pourProche" data-x="${p.id}">Publier chez ${esc(p.first_name)}</button>
     <button class="btn alt" data-a="delProche" data-x="${p.id}" data-k="${esc(p.first_name)}">Retirer</button></div></div>`).join('')
@@ -1142,7 +1143,7 @@ V.travail = async id => {
     <div><span>Créneau</span><b>${slot(m)}</b></div><div><span>Vous recevez</span><b>${eur(j.price_cents - j.fee_cents)}</b></div></div>
     ${pj ? `<div class="card resa"><b>🏡 Vous intervenez chez ${esc(pj.first_name)} ${esc(pj.last_name)}</b>
       <p class="tiny">${esc(RELDE[pj.relation] || 'Le proche')} de ${esc(pj.demandeur)}, qui suit la mission à distance.</p>
-      ${pj.phone ? `<p><a class="btn alt" href="tel:${esc(pj.phone)}">📞 Appeler ${esc(pj.first_name)}</a></p><p class="tiny">Prévenez-la de votre arrivée, cela rassure.</p>` : ''}
+      ${pj.phone ? `<p><a class="btn alt" href="tel:${esc(pj.phone)}">📞 Appeler ${esc(pj.first_name)} · ${esc(telLisible(pj.phone))}</a></p><p class="tiny">Prévenez-la de votre arrivée, cela rassure.</p>` : ''}
       ${pj.notes ? `<p class="tiny"><b>Consignes :</b> « ${esc(pj.notes)} »</p>` : ''}</div>` : ''}`;
   if (j.status !== 'paid') return top + `<div class="card"><b>${JST[j.status]}</b>${j.started_at ? `<p class="tiny">Commencée à ${hm(j.started_at)}${j.ended_at ? ` · terminée à ${hm(j.ended_at)}` : ''}</p>` : ''}</div>`;
 
@@ -1420,6 +1421,8 @@ const reload = async () => { await loadMe(); await render(); };
 const busy = async (btn, f) => { if (btn) btn.disabled = true; try { await f(); } catch (e) { toast(e.message || 'Erreur'); } finally { if (btn && document.contains(btn)) btn.disabled = false; } };
 // Un proche peut avoir un fixe : on accepte tous les indicatifs français
 const m0proche = j => !!j.missions?.proche_id;
+// +33478123456 se lit mal : on l'affiche 04 78 12 34 56
+const telLisible = t => { const d = (t || '').replace(/^\+33/, '0'); return /^0\d{9}$/.test(d) ? d.replace(/(\d{2})(?=\d)/g, '$1 ').trim() : (t || ''); };
 const frPhoneFixe = t => { const d = (t || '').replace(/[\s.\-]/g, ''); if (/^0[1-9]\d{8}$/.test(d)) return '+33' + d.slice(1); if (/^\+33[1-9]\d{8}$/.test(d)) return d; return null; };
 const frPhone = t => { const d = t.replace(/[\s.\-]/g, ''); if (/^0[67]\d{8}$/.test(d)) return '+33' + d.slice(1); if (/^\+33[67]\d{8}$/.test(d)) return d; return null; };
 
