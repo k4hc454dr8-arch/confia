@@ -202,10 +202,10 @@ const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez v
 
 
 const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.map(g => [g[0], g[0]])].map(([k, l]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-a="filter" data-x="${k}">${l}</button>`).join('')}</div>
-  ${(list || []).map(m => `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
-    <span class="tiny">${CATS[m.category]} · ${esc(m.city)}</span><h3>${m.wanted_worker === S.session?.user.id && Date.parse(m.wanted_until) > Date.now() ? '🤝 ' : ''}${esc(m.title)}</h3>
-    ${m.wanted_worker === S.session?.user.id && Date.parse(m.wanted_until) > Date.now() ? '<span class="tiny resa-t">Réservée pour vous</span>' : ''}
-    <span class="tiny">${slot(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`).join('')
+  ${(list || []).map(m => { const pourMoi = m.wanted_worker === S.session?.user.id && Date.parse(m.wanted_until) > Date.now();
+    return `<a class="m" href="#mission-${m.id}">${av(m.req)}<span class="t">
+    <span class="mt">${pourMoi ? '🤝 ' : ''}${esc(m.title)}${pourMoi ? ' <span class="resa-t">· réservée pour vous</span>' : ''}</span>
+    <span class="tiny">${esc(m.city)} · ${slotCourt(m)} · ${starTxt(m.req)}</span></span><span class="p">${eur(m.requester === S.session?.user.id ? m.price_cents : net(m.price_cents))}</span></a>`; }).join('')
     || '<p class="mut" style="padding:20px 0">Aucune mission pour le moment. Publiez la première !</p>'}`;
 
 // Accueil d'une personne connectée : de grosses icônes, une action par case
@@ -225,7 +225,7 @@ V.accueil = async () => {
   ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
   ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
-  <div class="points"><a href="#score">${ico('etoile')}<span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a><button class="sm" data-a="share">Partager</button></div>
+  <div class="points"><a href="#score">${ico('etoile')}<span><b>${(S.me?.score || 0).toLocaleString('fr-FR')} points</b><span class="tiny">Plus de points = plus de visibilité</span></span></a></div>
   <div class="tiles">${tiles.map(([h, t, d, p]) => `<a class="tile t-${h}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>
   ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
   <a class="com" href="#communaute">${ico('bulles')}<span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>`;
@@ -343,6 +343,10 @@ V.connexion = async () => {
   ${S.mailSent ? mailCodeBox(S.email) : ''}
   <p style="text-align:center;margin-top:20px">Pas encore de compte ? <a href="#inscription"><b>S'inscrire</b></a></p>`;
 };
+// Créneau en version courte pour la liste des missions
+const slotCourt = m => { const a = new Date(m.slot_start);
+  return a.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })
+    + ' à ' + a.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); };
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
@@ -840,7 +844,7 @@ V.profil = async () => {
   if (!S.session) return need('voir votre profil');
   const p = pct(S.me), ad = S.priv?.address_status, tm = await loadTeam();
   return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
-  <div class="card"><span class="mut">Vérification du compte</span><div class="big">${p} %</div><div class="bar" style="margin-top:10px"><i style="width:${p}%"></i></div>
+  <div class="card"><div class="vrow"><span class="tiny">Compte vérifié</span><b class="vpc">${p} %</b></div><div class="bar"><i style="width:${p}%"></i></div>
   <button type="button" class="foldb" data-a="fold" aria-expanded="${!!S.fold}" aria-controls="pdet"><span>${S.fold ? 'Masquer le détail' : 'Voir le détail'}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
   <div class="fold" id="pdet" ${S.fold ? '' : 'aria-hidden="true"'}><div class="info">${[
     ['Email confirmé', '✓'],

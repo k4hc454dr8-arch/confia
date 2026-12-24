@@ -497,3 +497,40 @@ nav a.on{color:var(--marque)}
 .btn.alt{border-width:var(--bord)}
 input,textarea,select{border-radius:18px;border-width:2.5px;min-height:56px;font-size:17px}
 .chips button,.chip{border-radius:var(--r-pastille);border-width:2.5px}
+
+/* ── Tout ce qui se touche doit s'enfoncer ──────────────────────
+   Avant, seul le bouton de la page Publier réagissait. Maintenant
+   chaque élément cliquable s'enfonce et perd son ombre, comme un
+   vrai bouton qu'on presse. */
+.btn,.sm,.tile,.chip,.chips button,.foldb,.m,.pgrid>*,.frow,.com,.alert,.points a,.lien,nav a,.choix button,.card a.btn{
+  -webkit-tap-highlight-color:transparent;
+  transition:transform .08s ease,box-shadow .08s ease,background .12s ease}
+.btn:active,.sm:active,.tile:active,.chip:active,.chips button:active,.foldb:active,
+.m:active,.pgrid>*:active,.frow:active,.com:active,.alert:active,.points a:active,
+nav a:active,.choix button:active,.lien:active{
+  transform:translateY(2px) scale(.985);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.btn:active{filter:brightness(.92)}
+.tile:active,.pgrid>*:active,.m:active,.card:active{filter:brightness(.97)}
+button:disabled,.btn:disabled{transform:none;filter:none;opacity:.45}
+button:disabled:active,.btn:disabled:active{transform:none;box-shadow:var(--relief)}
+
+/* ── Vérification du compte : une ligne, plus un bloc ── */
+.vrow{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.vrow .tiny{font-size:15px;color:var(--mut)}
+.vpc{font-size:22px;font-weight:700;color:var(--marque)}
+.bar{height:10px;border-radius:999px;background:var(--field);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--marque);border-radius:999px}
+
+/* ── Liste des missions : format compact, deux lignes ── */
+.m{display:flex;gap:11px;align-items:center;padding:11px 12px;margin-bottom:9px;
+  border-radius:18px;border:2px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.07);background:#fff}
+.m .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.m .mt{font-size:16px;font-weight:700;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m .tiny{font-size:13px;color:var(--mut)}
+.m .p{font-size:19px;font-weight:700;white-space:nowrap;color:var(--ink)}
+.m img,.m .ini,.m .av{width:40px;height:40px;flex:0 0 40px}
+.m .resa-t{font-weight:400}
+.m .tiny{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips button,.chip{box-shadow:none;border-color:var(--line)}
+.chips button.on,.chip.on{box-shadow:none;border-color:var(--marque)}
