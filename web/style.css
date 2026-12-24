@@ -546,3 +546,52 @@ input[type=file]::file-selector-button{
 input[type=file]::file-selector-button:active{transform:translateY(2px) scale(.985);filter:brightness(.95)}
 input[type=file]:disabled::file-selector-button{border-color:var(--line);color:var(--mut);opacity:.5}
 .pgrid small{display:block;font-size:13px;font-weight:700;color:var(--laiton);margin-top:2px}
+
+/* ── Confia Communauté ──────────────────────────────────────────
+   Une bulle en bas à droite, comme une messagerie. Quand on
+   l'ouvre, la communauté monte et prend tout l'écran : l'en-tête
+   et la barre du bas de Confia s'effacent. */
+#combulle{position:fixed;right:16px;z-index:40;
+  bottom:calc(86px + env(safe-area-inset-bottom));
+  width:62px;height:62px;border-radius:50%;background:var(--marque);
+  display:grid;place-items:center;text-decoration:none;
+  box-shadow:0 6px 20px rgba(14,124,102,.45);
+  transition:transform .09s ease,box-shadow .09s ease}
+#combulle:active{transform:translateY(2px) scale(.94);box-shadow:0 2px 8px rgba(14,124,102,.4)}
+#combulle .i3{width:38px;height:38px;filter:none}
+#combulle .nb{position:absolute;top:-2px;right:-2px;min-width:24px;height:24px;
+  border-radius:999px;background:#A4303F;color:#fff;font:700 13px/24px Figtree,sans-serif;
+  text-align:center;font-style:normal;padding:0 6px;border:2px solid #fff}
+
+body.commu header,body.commu nav{display:none}
+body.commu #app{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+body.commu.chat #app{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+body.commu main{animation:monte .22s ease-out}
+@keyframes monte{from{transform:translateY(26px);opacity:.5}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){body.commu main{animation:none}}
+.chead{position:sticky;top:0;z-index:6;background:var(--marque);color:#fff;
+  margin:0 -16px 10px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;
+  display:flex;align-items:center;gap:12px;border-radius:0;box-shadow:0 2px 10px rgba(0,0,0,.14)}
+.chead a{color:#fff;text-decoration:none;font-size:24px;line-height:1}
+.chead b{flex:1;font-size:19px}
+.chead .magic{font-size:14px;background:rgba(255,255,255,.18);padding:7px 12px;border-radius:var(--r-pastille)}
+
+/* ── La communauté rejoint l'identité : plus de violet ── */
+.ctabs{gap:8px;margin:14px 0 6px}
+.ctabs a{background:#fff;border:2.5px solid var(--line);box-shadow:none;font-size:14px;
+  color:var(--ink);padding:11px 6px;font-weight:700}
+.ctabs a.on{background:var(--marque);border-color:var(--marque);color:#fff}
+.cb{background:#fff;border:2px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.07);
+  border-radius:6px 20px 20px 20px}
+.cm.bot .cb{background:var(--marque-pale,#E3F0EC);border-color:#CDE4DD;background-image:none}
+.cm.me .cb{background:var(--marque);border-color:var(--marque);color:#fff;border-radius:20px 6px 20px 20px}
+.cm.me .cb b,.cm.me .cb time,.cm.me .cb b span{color:#fff;opacity:.85}
+.cm.me .mis{background:rgba(255,255,255,.92);color:var(--ink)}
+.cbar button[type=submit]{background:var(--marque);background-image:none;color:#fff;
+  border-radius:var(--r-pastille);box-shadow:none}
+.visit{background:var(--marque);background-image:none;color:#fff;border-radius:var(--r-carte)}
+.sticky{background:var(--marque-pale,#E3F0EC)}
+.code{background:var(--marque-pale,#E3F0EC);background-image:none;color:var(--ink)}
+.rb{background:none}
+/* Ceinture et bretelles : aucune bulle au-dessus d'une barre d'écriture */
+body.chat #combulle{display:none}

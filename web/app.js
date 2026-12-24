@@ -212,6 +212,7 @@ const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.m
 V.accueil = async () => {
   if (!S.session) return V.missions();
   const [waiting, news, tm] = await Promise.all([pendingAnswers(), S.com?.joined ? sb.rpc('community_badge').then(r => r.data || 0) : 0, loadTeam()]);
+  S.cNews = news; // la bulle affiche ce compteur
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
     ['publier', 'Demander de l\'aide', 'Ménage, courses, travaux…', 'plus'],
@@ -227,7 +228,7 @@ V.accueil = async () => {
   ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
   <div class="tiles">${tiles.map(([h, t, d, p]) => `<a class="tile t-${h}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>
   ${tm.mine ? '<a class="alert" href="#mon"><b>✨ L\'équipe Confia vous a répondu</b><span>Lire la réponse. →</span></a>' : ''}
-  <a class="com" href="#communaute">${ico('bulles')}<span style="flex:1"><b>Découvrir la communauté</b><span>${S.com?.joined ? 'Discuter, trouver des amis' : 'Lisez le chat et choisissez votre pseudo'}</span></span>${news ? `<span class="nb">${news}</span>` : ''}</a>`;
+`;
 };
 
 V.missions = async () => {
@@ -346,6 +347,20 @@ V.connexion = async () => {
 const slotCourt = m => { const a = new Date(m.slot_start);
   return a.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' })
     + ' à ' + a.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); };
+// La bulle Confia Communauté : présente partout, sauf là où on y est déjà
+function bulle(vue) {
+  let b = document.getElementById('combulle');
+  // Jamais au-dessus d'une barre d'écriture : elle recouvrirait le bouton d'envoi
+  const cache = !S.session || ['communaute', 'ami', 'mon', 'equipe', 'inscription', 'connexion'].includes(vue);
+  if (cache) { b?.remove(); return; }
+  if (!b) {
+    b = document.createElement('a');
+    b.id = 'combulle'; b.href = '#communaute';
+    b.setAttribute('aria-label', 'Ouvrir Confia Communauté');
+    document.body.appendChild(b);
+  }
+  b.innerHTML = `${ico('bulles')}${S.cNews ? `<i class="nb">${S.cNews}</i>` : ''}`;
+}
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
@@ -708,7 +723,7 @@ V.communaute = async tab => {
   const inn = !!S.com?.joined && isVerified();
   S.cNews = inn ? (await sb.rpc('community_badge')).data || 0 : 0;
   const tm = await loadTeam();
-  const head = `<div class="chead"><a href="#accueil" aria-label="Retour">←</a><b>Communauté</b><a class="magic" href="#mon">✨ Mon Confia${tm.mine ? ` <i>${tm.mine}</i>` : ''}</a></div>`;
+  const head = `<div class="chead"><a href="#accueil" aria-label="Fermer et revenir à Confia">←</a><b>Confia Communauté</b><a class="magic" href="#mon">✨ Mon Confia${tm.mine ? ` <i>${tm.mine}</i>` : ''}</a></div>`;
   if (!inn && tab) return `${head}${cTabs(tab)}<div class="lock"><h3>Réservé aux membres</h3><p>Choisissez votre pseudo et votre avatar pour vous faire des amis.</p>${cJoin()}</div>`;
   if (tab === 'trouver') {
     S.fCity ??= S.com.city || '';
@@ -1400,8 +1415,10 @@ async function render(go = false) {
   const show = html => {
     main.innerHTML = html;
     document.body.classList.toggle('chat', r.name === 'ami' || (r.name === 'mon' && !!S.session) || (r.name === 'equipe' && !!r.id) || (r.name === 'communaute' && !r.id));
+    document.body.classList.toggle('commu', r.name === 'communaute' || r.name === 'ami');
   };
   navBar(r.name);
+  bulle(r.name);
   const old = go ? SEEN.get(key) : undefined;
   if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) main.animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }); }
   try {
