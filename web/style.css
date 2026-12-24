@@ -290,3 +290,145 @@ nav a.on{color:light-dark(#002a3d,#ffffff)}
 .hint{font-weight:400;color:var(--mut,#777);font-size:13px}
 .bloc textarea{min-height:96px}
 .pics.one{grid-template-columns:1fr;max-width:220px;margin-inline:auto}
+
+/* ═══════════════════════════════════════════════════════════════
+   Identité Confia — la confiance, pas le jeu mobile.
+   Une seule couleur de marque. La couleur porte un sens :
+   vert profond = agir, laiton = ses points, brique = danger réel.
+   Tout le reste est blanc, encre et filets fins.
+   ═══════════════════════════════════════════════════════════════ */
+:root{
+  --marque:#0E7C66; --marque-f:#0A5E4D; --marque-pale:#E3F0EC;
+  --laiton:#8A6A1F; --laiton-pale:#FAF1DC;
+  --brique:#A4303F; --brique-pale:#FBEAEC;
+  --bg:#FFFFFF; --field:#EEF2EF; --card:#FFFFFF;
+  --ink:#16231D; --mut:#5A6B63; --line:#DCE4DF;
+  --acc:#0E7C66; --red:#A4303F; --mint:#0E7C66;
+  --r:16px;
+}
+body{font-family:Figtree,system-ui,-apple-system,sans-serif;letter-spacing:-.005em}
+h1,h2,h3{font-family:Figtree,system-ui,sans-serif;letter-spacing:-.02em;font-weight:700}
+h2{font-size:27px;line-height:1.15;margin:20px 0 4px}
+h3{font-size:19px}
+:focus-visible{outline:3px solid var(--marque);outline-offset:2px}
+
+/* En-tête et barre du bas : discrets, le contenu passe devant */
+header{background:#fff;border-bottom:1px solid var(--line);box-shadow:none}
+.logo i{background:var(--marque)}
+.logo i svg,.logo i path{stroke:#fff}
+.sm{background:var(--marque);color:#fff;border-radius:999px;font-weight:600}
+.sm.mint{background:var(--marque);color:#fff}
+nav{background:#fff;border-top:1px solid var(--line);border-radius:0;box-shadow:0 -1px 0 var(--line)}
+nav a{color:var(--mut)}
+nav a.on{color:var(--marque);font-weight:700}
+
+/* Boutons : plats, larges, sans relief de jouet */
+.btn{border-radius:14px;min-height:54px;font-weight:700;font-size:17px;
+  background:var(--marque);color:#fff;box-shadow:none;border:0;transition:background .12s}
+.btn:active{background:var(--marque-f)}
+.btn.alt{background:#fff;color:var(--ink);border:1.5px solid var(--line);box-shadow:none}
+.btn.alt:active{background:var(--field)}
+.btn.mint,.btn.big-go{background:var(--marque);color:#fff;box-shadow:none}
+.btn.big-go:active{background:var(--marque-f)}
+.btn.red{background:#fff;color:var(--brique);border:1.5px solid var(--brique);box-shadow:none}
+
+/* Cartes : blanches, un filet, une ombre légère. Plus de double relief. */
+.card,.m,.step,.lock,.frow,.pgrid>*,.bloc{
+  background:#fff;border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:0 1px 2px rgba(22,35,29,.04),0 8px 24px -16px rgba(22,35,29,.3)}
+
+/* Accueil : deux actions principales, le reste au calme */
+.tiles{gap:10px;margin-top:14px}
+.tile{min-height:0;border-radius:var(--r);padding:14px;background:#fff;color:var(--ink);
+  border:1px solid var(--line);box-shadow:0 1px 2px rgba(22,35,29,.04);
+  background-image:none;display:flex;flex-direction:column;gap:2px}
+.tile span{color:var(--mut);font-size:13.5px}
+.tile b{font-size:16.5px;margin-top:10px}
+.tile .i3{width:52px;height:52px;margin:0 0 auto -2px}
+/* L'action qui fait vivre l'appli : la seule tuile pleine */
+.tile.t-publier{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px;
+  background:var(--marque);border-color:var(--marque);color:#fff;padding:16px}
+.tile.t-publier b{margin:0;font-size:19px}
+.tile.t-publier span{color:#CFE7E0}
+.tile.t-publier .i3{width:58px;height:58px;margin:0}
+/* La recherche de mission : même poids, en contour */
+.tile.t-missions{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px;
+  border:1.5px solid var(--marque);padding:16px}
+.tile.t-missions b{margin:0;font-size:19px}
+.tile.t-missions .i3{width:58px;height:58px;margin:0}
+
+/* Points : un rappel, pas une médaille */
+.points{background:var(--laiton-pale);border:1px solid #EBDCB7;border-radius:var(--r);
+  box-shadow:none;color:#4A3A12}
+.points .tiny{color:#6B5620}
+.points .sm{background:var(--laiton);color:#fff}
+
+/* Équipe et communauté : des cartes, pas des néons */
+.alert,.com{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:0 1px 2px rgba(22,35,29,.04)}
+.alert{border-left:4px solid var(--marque)}
+.com span span,.com b{color:inherit}
+.com span span{color:var(--mut)}
+
+/* Le porte-monnaie n'est pas une alerte : c'est l'argent de la personne */
+.t-argent .i3,.t-profil .i3,.t-suivi .i3,.t-aide .i3{filter:none}
+
+/* Champs : lisibles, hauts, sans fond coloré */
+input,textarea,select{background:#fff;border:1.5px solid var(--line);border-radius:12px;
+  min-height:52px;padding:12px 14px}
+input:focus,textarea:focus,select:focus{border-color:var(--marque);outline:none;
+  box-shadow:0 0 0 3px var(--marque-pale)}
+label{color:var(--ink);font-size:14.5px}
+.hint{color:var(--mut)}
+
+/* Blocs du formulaire de publication */
+.bloc{padding:18px 16px 20px}
+.bt .num{background:var(--marque)}
+
+/* Choix de catégorie */
+.choix button{background:#fff;border:1.5px solid var(--line);border-radius:14px;box-shadow:none;color:var(--ink)}
+.choix button.on{border-color:var(--marque);background:var(--marque-pale);color:var(--ink);font-weight:700}
+.choix.ic .i3{width:42px;height:42px}
+
+.qsum{background:var(--marque-pale);border:1px solid #CDE4DD}
+.ask{background:var(--laiton-pale);border:1px solid #EBDCB7;border-radius:14px;color:#4A3A12;padding:14px}
+.live{background:var(--marque-pale);border:1px solid #CDE4DD;color:#0B4F41;border-radius:12px}
+.todo{background:var(--laiton-pale);color:#4A3A12}
+.lien{color:var(--mut)}
+.lien:hover,.lien:focus-visible{color:var(--brique)}
+.card.resa{border:1.5px solid var(--marque);background:var(--marque-pale)}
+.badge.o{background:var(--marque);color:#fff}
+
+/* Les anciens fonds colorés sont neutralisés ici, avec la même force de sélecteur */
+html body{background:var(--field);font-size:17px}
+#app{background:var(--field);background-image:none}
+header{background:#fff;color:var(--ink);border-bottom:1px solid var(--line);box-shadow:none}
+header .logo i{background:var(--marque);box-shadow:none}
+main{padding:0 16px}
+/* Les deux actions principales : texte empilé à droite de l'icône */
+.tile.t-publier,.tile.t-missions{display:grid;grid-template-columns:58px 1fr;align-items:center;column-gap:14px}
+.tile.t-publier b,.tile.t-missions b{grid-column:2;align-self:end}
+.tile.t-publier span,.tile.t-missions span{grid-column:2;align-self:start}
+.tile.t-publier .i3,.tile.t-missions .i3{grid-row:1/3}
+.tile.t-missions span{color:var(--mut)}
+/* Les quatre autres : deux colonnes, icône en haut */
+.hero{background:transparent;padding:18px 16px 6px}
+
+header .sm,.sm.mint{background:var(--marque);color:#fff;box-shadow:none}
+/* Les icônes en relief restent, mais calmées : elles accompagnent, elles ne crient plus */
+.i3{filter:saturate(.72) contrast(1.02)}
+.tile.t-publier .i3{filter:saturate(.9) brightness(1.06)}
+nav .i3{filter:saturate(.55)}
+nav a.on .i3{filter:saturate(.95)}
+/* Les quatre tuiles secondaires : même hauteur, même rythme */
+.tile.t-suivi,.tile.t-argent,.tile.t-profil,.tile.t-aide{min-height:150px;justify-content:flex-start}
+.tile.t-suivi .i3,.tile.t-argent .i3,.tile.t-profil .i3,.tile.t-aide .i3{margin:0 0 10px -2px}
+.tile.t-suivi b,.tile.t-argent b,.tile.t-profil b,.tile.t-aide b{margin-top:auto}
+#hdr .sm.mint,#hdr .sm{background:var(--marque);color:#fff;box-shadow:none;border-radius:999px}
+.foldb{background:var(--marque);color:#fff;box-shadow:none}
+.bar,.bar>i,.bar>span{background:var(--marque)}
+progress::-webkit-progress-value{background:var(--marque)}
+.pgrid>*{min-height:118px}
+.chips button,.chip{background:#fff;color:var(--ink);border:1.5px solid var(--line);box-shadow:none;border-radius:999px}
+.chips button.on,.chip.on{background:var(--marque);color:#fff;border-color:var(--marque)}
+.av,.avatar,.ini{background:var(--marque-pale);color:var(--marque)}
