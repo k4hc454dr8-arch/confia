@@ -843,7 +843,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 V.profil = async () => {
   if (!S.session) return need('voir votre profil');
   const p = pct(S.me), ad = S.priv?.address_status, tm = await loadTeam();
-  return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(S.priv?.phone)}</span></div></div>
+  return `<div class="card who" style="margin-top:16px"><label for="avp" style="margin:0;cursor:pointer">${av(S.me)}</label><input id="avp" type="file" accept="image/*" hidden data-avatar="1"><div><b>${esc(S.me?.first_name)} ${esc(S.priv?.last_name)}</b><span class="tiny">${esc(S.session.user.email)} · ${esc(telLisible(S.priv?.phone))}</span></div></div>
   <div class="card"><div class="vrow"><span class="tiny">Compte vérifié</span><b class="vpc">${p} %</b></div><div class="bar"><i style="width:${p}%"></i></div>
   <button type="button" class="foldb" data-a="fold" aria-expanded="${!!S.fold}" aria-controls="pdet"><span>${S.fold ? 'Masquer le détail' : 'Voir le détail'}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
   <div class="fold" id="pdet" ${S.fold ? '' : 'aria-hidden="true"'}><div class="info">${[
@@ -862,11 +862,11 @@ V.profil = async () => {
   ${!isVerified() ? '<a class="btn" href="#inscription">Terminer ma vérification</a>' : p >= 100 ? '<p class="tiny" style="margin-top:12px"><b>✓ Profil complet.</b> Vous avez le maximum de visibilité.</p>' : ''}
   ${p >= 100 ? '' : `<a class="btn mint" href="#questionnaire">${nAns(S.me?.quiz) ? 'Continuer mon questionnaire' : 'Remplir mon questionnaire'}</a>`}</div>
   <div class="pgrid">${[
-    ['#argent', 'monnaie', 'Porte-monnaie'], ['#score', 'etoile', 'Mes points'], ['#pseudo', 'avatar', S.com ? 'Pseudo et avatar' : 'Choisir mon pseudo'], ['#notifs', 'cloche', 'Notifications'],
+    ['#argent', 'monnaie', 'Porte-monnaie'], ['#score', 'etoile', 'Mes points', '', (S.me?.score || 0).toLocaleString('fr-FR')], ['#pseudo', 'avatar', S.com ? 'Pseudo et avatar' : 'Choisir mon pseudo'], ['#notifs', 'cloche', 'Notifications'],
     ['#questionnaire', 'quiz', 'Questionnaire'], ['#motdepasse', 'cle', hasPw() ? 'Mot de passe' : 'Créer mon mot de passe', hasPw() ? '' : '!'], ['#aide', 'aide', 'Comment ça marche'],
     ...(tm.team || S.me?.is_admin ? [['#equipe', 'magie', 'Messages reçus', tm.waiting || '']] : []), ...(S.me?.is_admin ? [['#admin', 'bouclier', 'Modération'], ['#caisse', 'mallette', 'Caisse Confia']] : []),
     ['#proches', 'maison', 'Mes proches'], ['#cgu', 'livre', 'Infos légales'],
-  ].map(([h, i, l, n]) => `<a href="${h}">${ico(i)}<span>${l}</span>${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>
+  ].map(([h, i, l, n, sub]) => `<a href="${h}">${ico(i)}<span>${l}</span>${sub ? `<small>${sub}</small>` : ''}${n ? `<i class="nb">${n}</i>` : ''}</a>`).join('')}<button data-a="logoutAsk">${ico('sortie')}<span>Se déconnecter</span></button></div>
   <p class="tiny" style="text-align:center;margin:18px 0 4px"><button type="button" class="lien" data-a="closeAsk">Fermer mon compte</button></p>`;
 };
 

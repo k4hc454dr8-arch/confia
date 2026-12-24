@@ -545,3 +545,4 @@ input[type=file]::file-selector-button{
   transition:transform .08s ease,filter .12s ease}
 input[type=file]::file-selector-button:active{transform:translateY(2px) scale(.985);filter:brightness(.95)}
 input[type=file]:disabled::file-selector-button{border-color:var(--line);color:var(--mut);opacity:.5}
+.pgrid small{display:block;font-size:13px;font-weight:700;color:var(--laiton);margin-top:2px}
