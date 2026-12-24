@@ -289,3 +289,4 @@ nav a.on{color:light-dark(#002a3d,#ffffff)}
   display:grid;place-items:center;font-size:15px;font-weight:700}
 .hint{font-weight:400;color:var(--mut,#777);font-size:13px}
 .bloc textarea{min-height:96px}
+.pics.one{grid-template-columns:1fr;max-width:220px;margin-inline:auto}

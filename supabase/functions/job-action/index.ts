@@ -42,6 +42,9 @@ Deno.serve(handler(async (req) => {
     case "start": {
       if (!isWorker || job.status !== "paid") throw new HttpError(403, "Action impossible.");
       if (job.started_at) throw new HttpError(409, "Mission déjà commencée.");
+      // Sur une mission validée par photos, l'état des lieux d'arrivée passe avant tout.
+      if (job.validation === "photo" && !job.before_path)
+        throw new HttpError(409, "Prenez d'abord la photo avant de commencer.");
       const now = Date.now();
       if (now < slotStart - 3600_000) throw new HttpError(409, "Trop tôt : vous pourrez commencer 1 h avant le début.");
       if (now > slotEnd) throw new HttpError(409, "Le créneau est terminé.");
@@ -83,9 +86,15 @@ Deno.serve(handler(async (req) => {
     // L'intervenant a déposé une photo dans le stockage : on enregistre l'heure du serveur et la position
     case "proof": {
       if (!isWorker || job.status !== "paid" || job.validation !== "photo") throw new HttpError(403, "Action impossible.");
-      needStarted();
       const kind = body.kind === "after" ? "after" : "before";
-      if (kind === "after" && !job.before_path) throw new HttpError(409, "Envoyez d'abord la photo avant.");
+      // La photo « avant » se prend en arrivant, donc avant d'appuyer sur Commencer.
+      // La photo « après » ne se prend qu'une fois la mission commencée.
+      if (kind === "after") {
+        needStarted();
+        if (!job.before_path) throw new HttpError(409, "Envoyez d'abord la photo avant.");
+      } else if (Date.now() < slotStart - 3600_000) {
+        throw new HttpError(409, "Trop tôt : vous pourrez envoyer la photo 1 h avant le début.");
+      }
       if (job[`${kind}_path`]) throw new HttpError(409, "Photo déjà envoyée.");
       const path = String(body.path ?? "");
       if (!path.startsWith(`${job.id}/`)) throw new HttpError(400, "Fichier invalide.");

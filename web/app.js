@@ -343,17 +343,6 @@ V.connexion = async () => {
   ${S.mailSent ? mailCodeBox(S.email) : ''}
   <p style="text-align:center;margin-top:20px">Pas encore de compte ? <a href="#inscription"><b>S'inscrire</b></a></p>`;
 };
-// Le titre n'est plus demandé : on le tire de la première phrase de la description.
-// S'il n'y a rien d'exploitable, le type d'aide choisi fait office de titre.
-function titreDe(texte, cat) {
-  const lignes = (texte || '').split('\n');
-  const brut = (texte || '').replace(/\s+/g, ' ').trim();
-  const phrase = ((lignes[0] || '').split(/[.!?]/)[0] || '').replace(/\s+/g, ' ').trim();
-  let t = phrase.length >= 5 ? phrase : brut;
-  if (t.length > 70) { const coupe = t.slice(0, 70); t = coupe.slice(0, coupe.lastIndexOf(' ') > 30 ? coupe.lastIndexOf(' ') : 70) + '…'; }
-  if (t.length < 5) t = CATS[cat] || 'Demande';
-  return t.slice(0, 90);
-}
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
@@ -1158,9 +1147,15 @@ V.travail = async id => {
 
   // 1) Pas encore commencée
   if (!j.started_at) {
-    const can = now >= start - 3600000 && now <= end;
+    const parPhoto = j.validation === 'photo';
+    const bu = parPhoto && j.before_path ? (await sb.storage.from('proofs').createSignedUrl(j.before_path, 900)).data?.signedUrl : null;
+    const can = now >= start - 3600000 && now <= end && (!parPhoto || !!j.before_path);
     return top + `${now >= start - 600000 ? '<div class="live"><span class="dot"></span> 📍 Votre position est partagée avec le demandeur</div>' : `<p class="tiny">📍 Votre position sera partagée avec le demandeur à partir de ${hm(start - 600000)}.</p>`}<div class="step"><span class="badge o">Étape 1 sur 2</span><h3>Commencer la mission</h3>
       <p class="tiny">${can ? 'Touchez le bouton en arrivant sur place : votre heure et votre position sont enregistrées.' : now < start - 3600000 ? `Le bouton s'activera le ${dt(start - 3600000)} (1 h avant le début).` : 'Le créneau est terminé.'}</p>
+      ${parPhoto ? `<div class="pics one"><figure><div class="ill">${bu ? `<img src="${esc(bu)}" alt="Avant">` : ''}</div><figcaption>${bu ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore prise'}</figcaption></figure></div>
+      <label for="pb">📷 Photo avant de commencer <span class="hint">obligatoire</span></label>
+      <input id="pb" type="file" accept="image/*" capture="environment" data-proof="before" data-job="${j.id}" ${j.before_path || now < start - 3600000 ? 'disabled' : ''}>
+      <p class="tiny">${j.before_path ? 'Photo enregistrée. Vous pouvez commencer.' : "Prenez l'état des lieux en arrivant : sans cette photo, le bouton reste bloqué."}</p>` : ''}
       <button class="btn big-go" data-a="startJob" data-x="${j.id}" ${can ? '' : 'disabled'}>▶ Commencer la mission</button></div>
       ${cancelBtn}<p class="tiny">${lateCancel ? 'Attention : annuler moins de 24 h avant le début donne un carton jaune (pas de candidature pendant 48 h).' : "Annulation gratuite jusqu'à 24 h avant le début."}</p>`;
   }
@@ -1174,8 +1169,8 @@ V.travail = async id => {
     <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. <b>Autorisez la localisation</b> : sans elle, ou à plus de 500 m de l'adresse, pas de paiement automatique.</p>
     <div class="pics"><figure><div class="ill">${bp ? `<img src="${esc(bp)}" alt="Avant">` : ''}</div><figcaption>${bp ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
     <figure><div class="ill">${ap ? `<img src="${esc(ap)}" alt="Après">` : ''}</div><figcaption>${ap ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
-    <label for="pb">Photo avant de commencer le travail</label><input id="pb" type="file" accept="image/*" capture="environment" data-proof="before" data-job="${j.id}" ${j.before_path ? 'disabled' : ''}>
-    <label for="pa2">Photo une fois fini</label><input id="pa2" type="file" accept="image/*" capture="environment" data-proof="after" data-job="${j.id}" ${j.before_path && !j.after_path ? '' : 'disabled'}>
+    <label for="pa2">📷 Photo une fois fini <span class="hint">obligatoire</span></label><input id="pa2" type="file" accept="image/*" capture="environment" data-proof="after" data-job="${j.id}" ${j.after_path ? 'disabled' : ''}>
+    <p class="tiny">${j.after_path ? 'Photo enregistrée. Vous pouvez terminer.' : "Sans cette photo, le bouton Terminer reste bloqué."}</p>
     <button class="btn big-go" data-a="submitPics" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>■ Terminer la mission</button></div>`;
   }
   const { data: log } = await sb.from('code_attempts').select('*').eq('job_id', j.id).order('at');
@@ -1675,7 +1670,7 @@ const A = {
 
   async publish() {
     if (!val('pc')) return toast("Choisissez d'abord un type d'aide.");
-    const d = [...qLines(), val('pd')].filter(Boolean).join('\n'), t = titreDe(val('pd'), val('pc')),
+    const d = [...qLines(), val('pd')].filter(Boolean).join('\n'), t = CATS[val('pc')] || 'Demande',
       p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
     const start = new Date(`${val('pda')}T${val('ps')}`), end = new Date(`${val('pda')}T${val('pe')}`);
     if (d.length < 10) return err('ep', 'Décrivez votre demande en quelques mots, ou répondez à au moins une précision.');
