@@ -432,3 +432,68 @@ progress::-webkit-progress-value{background:var(--marque)}
 .chips button,.chip{background:#fff;color:var(--ink);border:1.5px solid var(--line);box-shadow:none;border-radius:999px}
 .chips button.on,.chip.on{background:var(--marque);color:#fff;border-color:var(--marque)}
 .av,.avatar,.ini{background:var(--marque-pale);color:var(--marque)}
+
+/* ═══════════════════════════════════════════════════════════════
+   Style choisi dans la maquette, rendu régulier.
+   Le caractère est le tien : relief marqué, bords épais, arrondis
+   généreux, texte plus grand. Ce qui change, c'est que chaque
+   valeur est désormais la même partout, au lieu de varier d'une
+   fenêtre à l'autre sans raison.
+   ═══════════════════════════════════════════════════════════════ */
+:root{
+  --r-carte:26px; --r-pastille:30px;
+  --bord:3px; --line:#DCE4DF;
+  --relief:0 5px 20px rgba(0,0,0,.15);
+  --marque:#0E7C66; --ink:#16231D; --field:#eef2ef;
+}
+html body,#app{background:var(--field)}
+
+/* En-tête */
+header{background:#fff;border:0;border-bottom:var(--bord) solid var(--line);border-radius:0;
+  padding:10px 16px calc(10px + env(safe-area-inset-top));box-shadow:var(--relief)}
+header .logo b,header > b{color:var(--ink);font-size:24px}
+header .logo i{background:var(--marque);border-radius:14px;box-shadow:none}
+
+/* Pastille profil */
+#hdr .sm,#hdr .sm.mint{background:var(--marque);color:#fff;border:0;border-radius:var(--r-pastille);
+  padding:7px 14px;font-size:14px;box-shadow:none}
+
+/* Carte points */
+.points{background:#FAF1DC;border:var(--bord) solid #EBDCB7;border-radius:var(--r-carte);
+  padding:14px;box-shadow:var(--relief);color:#4A3A12}
+.points b{font-size:18px;color:#4A3A12}
+.points .tiny{font-size:14px;color:#4A3A12;opacity:.72}
+.points .sm{background:#8A6A1F;color:#fff;border-radius:var(--r-pastille);font-size:14px;padding:7px 14px}
+
+/* Les six fenêtres de l'accueil : même arrondi, même bord, même relief, même marge */
+.tile{border-radius:var(--r-carte);border:var(--bord) solid var(--line);padding:14px;
+  box-shadow:var(--relief);background:#fff}
+.tile b{font-size:18px;color:var(--ink)}
+.tile span{font-size:14px;color:var(--ink);opacity:.72}
+
+/* Les deux actions principales gardent leur rôle : l'une pleine, l'autre cerclée */
+.tile.t-publier{background:var(--marque);border-color:var(--marque)}
+.tile.t-publier b{color:#fff;font-size:20px}
+.tile.t-publier span{color:#fff;opacity:.78}
+.tile.t-missions{border-color:var(--marque)}
+.tile.t-missions b{font-size:20px}
+
+/* Barre du bas */
+nav{background:#fff;border:0;border-top:var(--bord) solid var(--line);border-radius:0;
+  padding:12px 0 calc(14px + env(safe-area-inset-bottom));box-shadow:0 -5px 20px rgba(0,0,0,.15)}
+nav a{font-size:13px}
+nav a.on{color:var(--marque)}
+
+/* Le même rythme sur le reste de l'appli, pour que rien ne jure */
+.card,.m,.step,.lock,.bloc,.alert,.com,.pgrid>*{border-radius:var(--r-carte);
+  border:var(--bord) solid var(--line);box-shadow:var(--relief)}
+/* Une ligne de liste reste une ligne : pas de carte, pas d'ombre */
+.frow{border:0;border-bottom:2px solid var(--line);border-radius:0;box-shadow:none;background:none}
+/* « Voir le détail » ouvre un volet : ce n'est pas un bouton d'action */
+.foldb{background:none;color:var(--ink);box-shadow:none;border:0;border-top:2px solid var(--line);
+  border-radius:0;font-size:17px;padding:14px 0 10px}
+.foldb svg{background:var(--marque);border:0;box-shadow:none}
+.btn{border-radius:var(--r-pastille);min-height:56px;font-size:18px}
+.btn.alt{border-width:var(--bord)}
+input,textarea,select{border-radius:18px;border-width:2.5px;min-height:56px;font-size:17px}
+.chips button,.chip{border-radius:var(--r-pastille);border-width:2.5px}
