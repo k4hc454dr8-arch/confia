@@ -343,6 +343,17 @@ V.connexion = async () => {
   ${S.mailSent ? mailCodeBox(S.email) : ''}
   <p style="text-align:center;margin-top:20px">Pas encore de compte ? <a href="#inscription"><b>S'inscrire</b></a></p>`;
 };
+// Le titre n'est plus demandé : on le tire de la première phrase de la description.
+// S'il n'y a rien d'exploitable, le type d'aide choisi fait office de titre.
+function titreDe(texte, cat) {
+  const lignes = (texte || '').split('\n');
+  const brut = (texte || '').replace(/\s+/g, ' ').trim();
+  const phrase = ((lignes[0] || '').split(/[.!?]/)[0] || '').replace(/\s+/g, ' ').trim();
+  let t = phrase.length >= 5 ? phrase : brut;
+  if (t.length > 70) { const coupe = t.slice(0, 70); t = coupe.slice(0, coupe.lastIndexOf(' ') > 30 ? coupe.lastIndexOf(' ') : 70) + '…'; }
+  if (t.length < 5) t = CATS[cat] || 'Demande';
+  return t.slice(0, 90);
+}
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
@@ -1031,18 +1042,28 @@ V.publier = async () => {
   <div id="psub"></div><input type="hidden" id="pc">
   <div id="prest" hidden>
   <p class="card" id="pval" style="font-size:14px"></p>
+
+  <section class="bloc"><h3 class="bt"><span class="num">3</span>Votre demande</h3>
   <div id="pq"></div>
-  <label for="pt">Titre</label><input id="pt" maxlength="90">
-  <label for="pd">Autre chose à préciser</label><textarea id="pd" maxlength="2000"></textarea>
-  <div class="ask" style="margin-top:16px"><b>Avant de fixer votre prix</b><br>Confia prélève une commission de ${COM} % sur ce montant. L'intervenant reçoit le reste.</div>
+  <label for="pd">Description de la demande</label>
+  <textarea id="pd" maxlength="2000" rows="4" placeholder="Ce qu'il faut faire, le matériel fourni, comment entrer…"></textarea>
+  <p class="tiny">Les photos ne sont pas demandées ici : elles seront prises par l'intervenant au moment de la mission.</p>
+  </section>
+
+  <section class="bloc"><h3 class="bt"><span class="num">4</span>Votre prix</h3>
+  <div class="ask"><b>Avant de fixer votre prix</b><br>Confia prélève une commission de ${COM} % sur ce montant. L'intervenant reçoit le reste.</div>
   <label for="pp">Prix que vous payez (€)</label><input id="pp" type="number" inputmode="decimal" min="5" step="1" placeholder="60"><p class="tiny" id="pnet" style="margin:6px 0 0"></p>
-  <label for="pv">Ville / quartier (visible par tous)</label><input id="pv" placeholder="Lyon 3e" value="${esc(S.proche?.city || '')}"${S.proche ? ' readonly' : ''}>
-  <label for="pa">Adresse exacte (donnée seulement après paiement)</label><input id="pa" autocomplete="street-address" value="${esc(S.proche ? S.proche.address : (S.priv?.postal_address || ''))}"${S.proche ? ' readonly' : ''}>
+  </section>
+
+  <section class="bloc"><h3 class="bt"><span class="num">5</span>Où et quand</h3>
+  <label for="pv">Ville / quartier <span class="hint">visible par tous</span></label><input id="pv" placeholder="Lyon 3e" value="${esc(S.proche?.city || '')}"${S.proche ? ' readonly' : ''}>
+  <label for="pa">Adresse exacte <span class="hint">donnée seulement après paiement</span></label><input id="pa" autocomplete="street-address" value="${esc(S.proche ? S.proche.address : (S.priv?.postal_address || ''))}"${S.proche ? ' readonly' : ''}>
   ${S.proche ? `<p class="tiny">Adresse de ${esc(S.proche.first_name)}. Pour la changer, modifiez la fiche dans <a href="#proches">Mes proches</a>.</p>` : ''}
   <label for="pda">Date</label><input id="pda" type="date" value="${d}">
   <div class="row2"><div><label for="ps">Début</label><input id="ps" type="time" value="10:00"></div><div><label for="pe">Fin</label><input id="pe" type="time" value="12:00"></div></div>
-  <label for="ph">Photos (facultatif, 4 max)</label><input id="ph" type="file" accept="image/*" multiple>
-  <div id="ep" class="err"></div><button class="btn" data-a="publish">Publier</button></div>`;
+  </section>
+
+  <div id="ep" class="err"></div><button class="btn big-go" data-a="publish">Publier ma demande</button></div>`;
 };
 
 const JST = {awaiting_payment:'Acceptée — attente du paiement', paid:'Payée — à réaliser', in_review:'En attente de validation', disputed:'Litige — arbitrage en cours', released:'Terminée — paiement versé', refunded:'Remboursée au demandeur', split:'Partagée 50/50', cancelled:'Annulée'};
@@ -1654,24 +1675,18 @@ const A = {
 
   async publish() {
     if (!val('pc')) return toast("Choisissez d'abord un type d'aide.");
-    const t = val('pt'), d = [...qLines(), val('pd')].filter(Boolean).join('\n'), p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
+    const d = [...qLines(), val('pd')].filter(Boolean).join('\n'), t = titreDe(val('pd'), val('pc')),
+      p = Math.round(parseFloat(val('pp').replace(',', '.')) * 100), city = val('pv'), addr = val('pa');
     const start = new Date(`${val('pda')}T${val('ps')}`), end = new Date(`${val('pda')}T${val('pe')}`);
-    if (t.length < 5) return err('ep', 'Titre trop court.');
-    if (d.length < 10) return err('ep', 'Répondez à au moins une précision, ou décrivez la mission.');
+    if (d.length < 10) return err('ep', 'Décrivez votre demande en quelques mots, ou répondez à au moins une précision.');
     if (!(p >= 500)) return err('ep', 'Prix minimum : 5 €.');
     if (p > 500000) return err('ep', 'Prix maximum : 5 000 €. Vérifiez que vous n\'avez pas tapé un zéro de trop.');
     if (!city || !addr) return err('ep', 'Ville et adresse obligatoires.');
     if (isNaN(start) || !(end > start)) return err('ep', "L'heure de fin doit être après le début.");
     if (start < new Date()) return err('ep', 'Le créneau doit être dans le futur.');
-    const files = [...($('#ph').files || [])].slice(0, 4), photos = [];
-    for (const f of files) {
-      const path = `${S.session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
-      const up = await sb.storage.from('mission-photos').upload(path, f);
-      if (!up.error) photos.push(sb.storage.from('mission-photos').getPublicUrl(path).data.publicUrl);
-    }
     const { data: m, error } = await sb.from('missions').insert({
       requester: S.session.user.id, category: val('pc'), title: t, description: d, price_cents: p, city,
-      slot_start: start.toISOString(), slot_end: end.toISOString(), photos,
+      slot_start: start.toISOString(), slot_end: end.toISOString(),
       ...(S.wanted ? { wanted_worker: S.wanted.id, wanted_until: new Date(Date.now() + 86400000).toISOString() } : {}),
       ...(S.proche ? { proche_id: S.proche.id } : {}),
     }).select('id').single();
@@ -1805,8 +1820,7 @@ const A = {
     document.querySelectorAll('#psub button').forEach(b => b.classList.toggle('on', b === btn));
     $('#pc').value = x; $('#prest').hidden = false;
     $('#pq').innerHTML = qBox(x); qUp();
-    $('#pt').placeholder = 'Ex. ' + EX[x][0]; if (!$('#pt').value.trim()) $('#pt').value = EX[x][0];
-    $('#pd').placeholder = (Q[x] || []).length ? "Facultatif : accès, code de l'immeuble, horaires souples…" : EX[x][1];
+    $('#pd').placeholder = `Ex. ${EX[x][0]}. ${EX[x][1].replace(/^Ex\.\s*/, '')}`;
     $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous vérifiez, puis vous validez." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
     glide($('#prest'));
   },

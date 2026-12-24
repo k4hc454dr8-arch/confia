@@ -279,3 +279,13 @@ nav a.on{color:light-dark(#002a3d,#ffffff)}
 .card.resa b{font-size:17px}
 .card.resa p{margin:8px 0 0}
 .resa-t{color:var(--mint,#2f9e8f);font-weight:700}
+
+/* Formulaire de publication découpé en étapes lisibles */
+.bloc{background:#fff;border-radius:var(--r,18px);padding:16px 14px 18px;margin:18px 0;
+  box-shadow:0 2px 0 rgba(0,0,0,.05),0 8px 20px -12px rgba(0,0,0,.25)}
+.bloc > label:first-of-type{margin-top:4px}
+.bt{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:18px}
+.bt .num{flex:0 0 28px;height:28px;border-radius:50%;background:var(--mint,#2f9e8f);color:#fff;
+  display:grid;place-items:center;font-size:15px;font-weight:700}
+.hint{font-weight:400;color:var(--mut,#777);font-size:13px}
+.bloc textarea{min-height:96px}
