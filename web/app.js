@@ -854,6 +854,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <p>Missions, paiements et factures : 10 ans, comme l'impose la loi comptable.</p>
 <p>Photos de validation et positions : 3 ans, le temps de pouvoir traiter un litige.</p>
 <p>Justificatif de domicile : supprimé au plus tard 1 an après la vérification.</p>
+<p>Inscription abandonnée : si vous commencez une inscription sans la terminer, votre photo et les informations saisies sont effacées automatiquement sous 24 h.</p>
 <p><b>Les proches que vous déclarez.</b> Si vous organisez une intervention chez quelqu'un qui n'utilise pas l'application, vous nous confiez ses nom, adresse, téléphone et vos consignes. Vous devez l'avoir informé et obtenu son accord : c'est la condition pour l'ajouter. Ces informations ne servent qu'à réaliser l'intervention. L'intervenant ne voit que le prénom et le lien de parenté avant de postuler ; le nom complet et le téléphone lui sont donnés avec l'adresse, une fois la mission payée. Vous pouvez retirer un proche à tout moment, ses coordonnées sont alors effacées. Elles le sont aussi si vous fermez votre compte. Cette personne peut nous écrire pour demander leur effacement, ou refuser qu'elles soient conservées.</p>
 <p>Messages de la communauté : tant que votre compte existe.</p>
 <p>Données de connexion : 1 an, comme l'impose la loi.</p></div>
