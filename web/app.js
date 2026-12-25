@@ -1420,7 +1420,15 @@ async function render(go = false) {
   navBar(r.name);
   bulle(r.name);
   const old = go ? SEEN.get(key) : undefined;
-  if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) main.animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }); }
+  if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) {
+      // La page arrive en montant d'un cran, avec un éclair blanc très bref :
+      // assez pour voir qu'on a changé d'écran, assez court pour ne pas attendre.
+      main.animate?.([
+        { opacity: 0, transform: 'translateY(12px) scale(.985)', filter: 'brightness(1.5)' },
+        { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'brightness(1)', offset: .55 },
+        { opacity: 1, transform: 'none', filter: 'none' },
+      ], { duration: 280, easing: 'cubic-bezier(.22,.9,.26,1)' });
+    } }
   try {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
