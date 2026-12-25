@@ -618,3 +618,5 @@ html body{background:var(--field)}
 nav{z-index:30}
 #combulle{z-index:40}
 .sheet,#toast,.cbar{z-index:35}
+/* Le voile du changement de page : au-dessus de tout, mais il ne bloque rien */
+#voile{position:fixed;inset:0;z-index:60;pointer-events:none;background:#fff;opacity:0}

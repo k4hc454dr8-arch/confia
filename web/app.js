@@ -361,6 +361,19 @@ function bulle(vue) {
   }
   b.innerHTML = `${ico('bulles')}${S.cNews ? `<i class="nb">${S.cNews}</i>` : ''}`;
 }
+// Changement de page : un voile blanc qui s'efface, et la page qui monte.
+// Le voile est ce qu'on voit vraiment ; sans lui, la transition passe inaperçue.
+function eclair(main) {
+  let v = document.getElementById('voile');
+  if (!v) { v = document.createElement('div'); v.id = 'voile'; v.setAttribute('aria-hidden', 'true'); document.body.appendChild(v); }
+  v.getAnimations().forEach(a => a.cancel());
+  v.animate([{ opacity: .85 }, { opacity: .7, offset: .3 }, { opacity: 0 }],
+    { duration: 320, easing: 'ease-out' });
+  main.animate?.([
+    { opacity: .2, transform: 'translateY(16px)' },
+    { opacity: 1, transform: 'none' },
+  ], { duration: 320, easing: 'cubic-bezier(.33,0,.2,1)' });
+}
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
@@ -1420,15 +1433,7 @@ async function render(go = false) {
   navBar(r.name);
   bulle(r.name);
   const old = go ? SEEN.get(key) : undefined;
-  if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) {
-      // La page arrive en montant d'un cran, avec un éclair blanc très bref :
-      // assez pour voir qu'on a changé d'écran, assez court pour ne pas attendre.
-      main.animate?.([
-        { opacity: 0, transform: 'translateY(12px) scale(.985)', filter: 'brightness(1.5)' },
-        { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'brightness(1)', offset: .55 },
-        { opacity: 1, transform: 'none', filter: 'none' },
-      ], { duration: 280, easing: 'cubic-bezier(.22,.9,.26,1)' });
-    } }
+  if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) eclair(main); }
   try {
     const html = await V[r.name](r.id);
     if (my !== rendering) return;
