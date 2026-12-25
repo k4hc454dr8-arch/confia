@@ -595,3 +595,26 @@ body.commu main{animation:monte .22s ease-out}
 .rb{background:none}
 /* Ceinture et bretelles : aucune bulle au-dessus d'une barre d'écriture */
 body.chat #combulle{display:none}
+
+/* ── La pluie ───────────────────────────────────────────────────
+   Des gouttes bleu clair qui tombent derrière le contenu, sur
+   toutes les pages. Elles ne reçoivent aucun clic et s'arrêtent
+   pour qui demande moins d'animation. */
+#pluie{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+#pluie i{position:absolute;top:-6vh;display:block;background:#A9C4E9;
+  border-radius:62% 38% 50% 50%/55% 55% 45% 45%;
+  animation-name:tombe;animation-timing-function:linear;animation-iteration-count:infinite;
+  will-change:transform}
+@keyframes tombe{
+  from{transform:translate3d(0,-8vh,0) rotate(var(--r))}
+  to{transform:translate3d(var(--d),108vh,0) rotate(calc(var(--r) + 160deg))}}
+@media (prefers-reduced-motion:reduce){#pluie i{animation:none;top:auto;bottom:auto}
+  #pluie{display:none}}
+
+/* Le contenu passe devant la pluie ; le fond coloré descend sur la page */
+html body{background:var(--field)}
+#app{background:none;position:relative;z-index:1}
+/* On ne touche qu'à l'empilement : la position d'origine est conservée */
+nav{z-index:30}
+#combulle{z-index:40}
+.sheet,#toast,.cbar{z-index:35}
