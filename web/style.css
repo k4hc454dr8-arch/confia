@@ -620,3 +620,19 @@ nav{z-index:30}
 .sheet,#toast,.cbar{z-index:35}
 /* Le voile du changement de page : au-dessus de tout, mais il ne bloque rien */
 #voile{position:fixed;inset:0;z-index:60;pointer-events:none;background:#fff;opacity:0}
+
+/* ── Écran d'ouverture ──────────────────────────────────────────
+   Visible dès la première image, avant même que le code soit lu,
+   parce qu'il vit dans la page et non dans le script. */
+#splash{position:fixed;inset:0;z-index:100;background:var(--field,#eef2ef);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
+  font-family:Figtree,system-ui,sans-serif;transition:opacity .45s ease,visibility .45s}
+#splash img{border-radius:28px;box-shadow:0 10px 30px rgba(14,124,102,.28)}
+#splash b{font-size:34px;font-weight:800;color:var(--ink,#16231D);margin-top:20px;letter-spacing:-.02em}
+#splash span{font-size:16px;color:var(--mut,#5A6B63);margin-top:4px}
+#splash .sbar{width:190px;height:10px;border-radius:999px;background:#DCE4DF;overflow:hidden;margin-top:30px}
+#splash .sbar i{display:block;height:100%;width:0;border-radius:999px;background:var(--marque,#0E7C66)}
+#splash em{font-style:normal;font-size:16px;font-weight:700;color:var(--marque,#0E7C66);margin-top:12px;
+  font-variant-numeric:tabular-nums}
+#splash.parti{opacity:0;visibility:hidden}
+@media (prefers-reduced-motion:reduce){#splash{transition:none}}

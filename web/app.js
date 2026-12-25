@@ -374,6 +374,29 @@ function eclair(main) {
     { opacity: 1, transform: 'none' },
   ], { duration: 320, easing: 'cubic-bezier(.33,0,.2,1)' });
 }
+// Écran d'ouverture : le compteur avance seul, et l'écran ne part
+// qu'une fois l'appli prête ET les 3 secondes passées. Un filet de
+// sécurité le retire quoi qu'il arrive, pour ne jamais rester bloqué.
+const SPLASH_MS = 3000;
+(function splash() {
+  const el = document.getElementById('splash');
+  if (!el) return;
+  const fill = document.getElementById('sfill'), pct = document.getElementById('spct');
+  const debut = performance.now();
+  let prete = false, fini = false;
+  const partir = () => { if (fini) return; fini = true; fill.style.width = '100%'; pct.textContent = '100 %';
+    setTimeout(() => { el.classList.add('parti'); setTimeout(() => el.remove(), 500); }, 160); };
+  (function avance() {
+    if (fini) return;
+    const t = Math.min(1, (performance.now() - debut) / SPLASH_MS);
+    const n = Math.min(prete ? 100 : 97, Math.round(t * 100));
+    fill.style.width = n + '%'; pct.textContent = n + ' %';
+    if (t >= 1 && prete) return partir();
+    requestAnimationFrame(avance);
+  })();
+  window.appPrete = () => { prete = true; if (performance.now() - debut >= SPLASH_MS) partir(); };
+  setTimeout(partir, 9000); // filet de sécurité : jamais bloqué
+})();
 const jusqua = t => { const h = Math.round((Date.parse(t) - Date.now()) / 3600000);
   return h <= 0 ? '' : h < 2 ? "pendant encore moins d'une heure" : `pendant encore ${h} heures`; };
 const REL = { parent: 'mon père / ma mère', grand_parent: 'mon grand-parent', enfant: 'mon enfant',
@@ -1433,6 +1456,7 @@ async function render(go = false) {
   navBar(r.name);
   bulle(r.name);
   const old = go ? SEEN.get(key) : undefined;
+  window.appPrete?.(); window.appPrete = null;
   if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) eclair(main); }
   try {
     const html = await V[r.name](r.id);
