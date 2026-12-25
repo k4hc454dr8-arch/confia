@@ -1433,12 +1433,12 @@ function route() {
   return { name: V[name] ? name : 'missions', id };
 }
 function navBar(cur) {
-  const it = [...(S.session ? [['accueil','Accueil','maison']] : []), ['missions','Missions','loupe'], ['publier','Publier','plus'], ['suivi','Suivi','liste'], ['profil','Profil','profil']];
+  const it = [...(S.session ? [['accueil','Accueil','maison']] : []), ['missions','Missions','loupe'], ['publier','Publier','plus'], ['suivi','Suivi','liste']];
   const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', score:'accueil', pseudo:'accueil', communaute:'accueil', ami:'accueil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
   if (!S.session) map.accueil = 'missions';
   const c = map[cur] || cur;
   $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}">${ico(d)}${l}</a>`).join('');
-  $('#hdr').innerHTML = S.session ? `<a class="sm mint" href="#profil">Profil ${pct(S.me)} %</a>` : `<a class="sm line" href="#connexion">Se connecter</a><a class="sm" href="#inscription">S'inscrire</a>`;
+  $('#hdr').innerHTML = S.session ? `<a class="sm mint bprofil" href="#profil" aria-label="Mon profil, complété à ${pct(S.me)} %">${ico('profil')}<span>Profil ${pct(S.me)} %</span></a>` : `<a class="sm line" href="#connexion">Se connecter</a><a class="sm" href="#inscription">S'inscrire</a>`;
 }
 let rendering = 0;
 // Pages déjà vues : elles s'affichent aussitôt, puis se mettent à jour toutes seules
