@@ -1,4 +1,6 @@
 // Notifications sur le téléphone, et email (Resend) pour les personnes qui ne les ont pas activées. Appelée par la base de données à chaque événement important.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { encrypt, newVapid, vapidHeader } from "./push.ts";
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
@@ -74,7 +76,7 @@ async function admins() {
   return (data ?? []).map((a) => a.id as string);
 }
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   const { data: cfg } = await admin.from("app_config").select("value").eq("key", "cron_secret").single();
   if (!cfg?.value || req.headers.get("x-cron-secret") !== cfg.value) return new Response("non", { status: 401 });
   const ev = await req.json();
@@ -116,6 +118,18 @@ Deno.serve(async (req) => {
           ? `Il reste de l'argent dans votre porte-monnaie depuis un moment. Virez-le quand vous voulez : sans action de votre part, il sera viré automatiquement sur votre compte bancaire dans ${esc(ev.jours)} jours environ.`
           : `Vous avez de l'argent qui vous attend, mais aucun compte bancaire n'est enregistré. <b>Ajoutez-le pour pouvoir le recevoir</b> : sans compte bancaire, cet argent ne peut pas vous être versé.`,
       ], ev.bank ? "Voir mon porte-monnaie" : "Ajouter mon compte bancaire", ev.bank ? "argent" : "versements");
+    }
+    // Quelque chose a échoué côté serveur : l'administrateur est prévenu tout de suite
+    if (ev.type === "alerte") {
+      const { data: al } = await admin.from("alertes").select("message").eq("id", ev.id).single();
+      if (al) for (const a of await admins()) await send(a, "Alerte Confia", [esc(al.message)], "Ouvrir la modération", "admin");
+    }
+    // Créneau terminé sans « Commencer »
+    if (ev.type === "absence_alerte") {
+      const { data: j } = await admin.from("jobs").select("worker, status, started_at, missions(title)").eq("id", ev.id).single();
+      if (j?.status === "paid" && !j.started_at) await send(j.worker, "Avez-vous fait cette mission ?", [
+        `Vous n'avez pas touché « Commencer » pour « ${esc((j as any).missions.title)} ». Si vous avez travaillé, dites-le dans les 2 heures : sinon le demandeur sera remboursé.`,
+      ], "J'ai travaillé", `travail-${ev.id}`);
     }
     if (ev.type === "job_started") {
       const { data: j } = await admin.from("jobs").select("requester, worker, missions(title)").eq("id", ev.id).single();
@@ -285,6 +299,11 @@ Deno.serve(async (req) => {
           if (j.cancel_reason === "no_show") {
             await send(j.requester, `Intervenant absent : vous êtes remboursé`, [`L'intervenant n'a pas commencé la mission « ${t} ». Vous êtes <b>remboursé en totalité</b>. Vous pouvez republier votre demande.`], "Publier une demande", "publier");
             await send(j.worker, `Absence sur « ${j.missions.title} » : carton jaune`, ["Vous n'avez pas commencé la mission prévue. Vous recevez un <b>carton jaune</b>. Au 2e, votre compte est exclu définitivement."]);
+          } else if (j.cancel_reason === "no_show_sans_carton") {
+            await send(j.requester, `Mission non faite : vous êtes remboursé`, [`La mission « ${t} » a été confirmée trop tard pour que l'intervenant vienne. Vous êtes <b>remboursé en totalité</b>.`], "Publier une demande", "publier");
+            await send(j.worker, `Mission annulée : « ${j.missions.title} »`, ["Elle a été payée trop près du début. Vous n'avez <b>aucun carton</b>."]);
+          } else if (j.cancel_reason === "paiement_tardif") {
+            await send(j.requester, `Paiement remboursé : « ${j.missions.title} »`, ["Votre paiement est arrivé après le début du créneau. Il est <b>remboursé en totalité</b>. Vous pouvez republier votre demande."], "Publier une demande", "publier");
           } else if (j.cancelled_by) {
             await send(byWorker ? j.requester : j.worker, `Mission annulée : « ${j.missions.title} »`, [
               byWorker ? "L'intervenant a annulé la mission. Vous êtes <b>remboursé</b>, et votre demande est remise en ligne pour trouver quelqu'un d'autre."
@@ -308,4 +327,4 @@ Deno.serve(async (req) => {
     }
   } catch (e) { console.error(e); }
   return json({ ok: true });
-});
+}));

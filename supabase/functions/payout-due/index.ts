@@ -1,5 +1,7 @@
 // L'argent ne peut pas rester plus de 90 jours sur le compte Stripe d'un intervenant (règle Stripe, France).
 // Cette fonction tourne chaque jour : elle prévient à 60 jours, puis vire l'argent automatiquement à 75 jours.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
@@ -33,8 +35,9 @@ const notify = (type: string, id: string, extra: Record<string, unknown> = {}) =
 // Depuis quand l'argent attend : le plus ancien encaissement qui suit le dernier virement.
 // Sur le compte de l'intervenant, l'argent reçu apparaît en « payment » ; « advance » correspond à un virement instantané déjà payé.
 async function depuis(account: string) {
-  const po = await stripe(account, "GET", "payouts?limit=1");
-  const dernier = po.data?.[0]?.created ?? 0;
+  // Un virement raté rend l'argent : il ne compte pas, sinon il remettrait les 90 jours à zéro
+  const po = await stripe(account, "GET", "payouts?limit=50");
+  const dernier = (po.data ?? []).find((x: any) => !["failed", "canceled"].includes(x.status))?.created ?? 0;
   // Stripe renvoie les mouvements du plus récent au plus ancien, 100 par page.
   // Ne lire que la première page ferait croire que l'argent est plus récent
   // qu'il ne l'est, et le virement automatique partirait trop tard.
@@ -54,13 +57,14 @@ async function depuis(account: string) {
   return plusAncien;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   const { data: cfg } = await db.from("app_config").select("value").eq("key", "cron_secret").single();
   if (!cfg?.value || req.headers.get("x-cron-secret") !== cfg.value) return new Response("non", { status: 401 });
 
   const body = await req.json().catch(() => ({} as any));
-  const { data: gens } = await db.from("profiles_private")
+  const { data: gens, error } = await db.from("profiles_private")
     .select("id, stripe_account_id, payouts_enabled, payout_warned_at").not("stripe_account_id", "is", null);
+  if (error) throw error; // la tâche n'est pas notée réussie : la veille préviendra
   const now = Math.floor(Date.now() / 1000), out: Record<string, unknown>[] = [];
 
   for (const p of gens ?? []) {
@@ -89,7 +93,12 @@ Deno.serve(async (req) => {
         await notify("payout_warn", p.id, { amount: dispo + attente, bank: !!p.payouts_enabled, jours: Math.max(0, Math.round((90 * JOUR - age) / JOUR)) });
         out.push({ id: p.id, action: "rappel", jours: Math.round((90 * JOUR - age) / JOUR) });
       }
-    } catch (e) { console.error("payout-due", p.id, String(e).slice(0, 300)); }
+      await db.rpc("alerte_finie", { p_genre: "virement_rate", p_ref: p.id });
+    } catch (e) {
+      console.error("payout-due", p.id, String(e).slice(0, 300));
+      await db.rpc("alerter", { p_genre: "virement_rate", p_ref: p.id, p_message: `Le porte-monnaie d'un intervenant n'a pas pu être contrôlé ou viré. (${String(e).slice(0, 250)})` });
+    }
   }
+  if (!body.dry) await db.rpc("tache_ok", { p_nom: "payout-due" });
   return json({ ok: true, traite: (gens ?? []).length, out });
-});
+}));

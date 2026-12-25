@@ -1,4 +1,6 @@
 // ConfiaBot répond tout seul dans le chat public, et se tait quand des membres discutent entre eux. Appelée par la base de données.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -47,7 +49,7 @@ async function ask(key: string, history: string, question: string) {
   return { text: t, quiet: /^\W*RIEN\W*$/.test(t), usage: d.usage };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   const { data: cfg } = await admin.from("app_config").select("value").eq("key", "cron_secret").single();
   if (!cfg?.value || req.headers.get("x-cron-secret") !== cfg.value) return new Response("non", { status: 401 });
   // on ne garde que la clé, même si du texte a été collé autour
@@ -87,4 +89,4 @@ Deno.serve(async (req) => {
   try { const a = await ask(key, history, `${who?.pseudo ?? "membre"} : ${m.body}`); if (!a.quiet) await say(a.text); }
   catch (e) { console.error(clean(e)); if (called(m.body)) await say("je n'arrive pas à répondre pour le moment. Réessayez un peu plus tard."); }
   return json({ ok: true });
-});
+}));

@@ -1,5 +1,7 @@
 // Fermeture de compte, demandée par le membre lui-même depuis son profil.
 // Efface les données personnelles, supprime les fichiers, puis rend la connexion impossible.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -12,7 +14,7 @@ const chemin = (url: string | null, bucket: string) => {
   return m.length > 1 ? decodeURIComponent(m[1].split("?")[0]) : null;
 };
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
@@ -50,6 +52,9 @@ Deno.serve(async (req) => {
     // 3. Fichiers : photo de profil et justificatif de domicile
     const av = chemin((fichiers as any)?.avatar ?? null, "avatars");
     if (av) await db.storage.from("avatars").remove([av]).catch(() => {});
+    // … et les autres photos envoyées, dont celle qui attendait un contrôle
+    const { data: autres } = await db.storage.from("avatars").list(uid, { limit: 1000 });
+    if (autres?.length) await db.storage.from("avatars").remove(autres.map((f) => `${uid}/${f.name}`));
     const jd = (fichiers as any)?.justificatif ?? null;
     if (jd) await db.storage.from("address-docs").remove([String(jd)]).catch(() => {});
 
@@ -66,4 +71,4 @@ Deno.serve(async (req) => {
     console.error("close-account", String(e).slice(0, 300));
     return json({ error: "Erreur serveur, veuillez réessayer." }, 500);
   }
-});
+}));

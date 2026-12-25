@@ -10,3 +10,18 @@ verify_jwt = false
 
 [functions.release-due]
 verify_jwt = false
+
+[functions.signup]
+verify_jwt = false
+
+[functions.payout-due]
+verify_jwt = false
+
+[functions.menage]
+verify_jwt = false
+
+[functions.confiabot]
+verify_jwt = false
+
+[functions.notify]
+verify_jwt = false

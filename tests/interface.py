@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+# Garde-fous de l'interface et des réglages (audit du 25/12/2026).
+import pathlib, re, sys
+R = pathlib.Path(__file__).resolve().parent.parent
+app = (R / 'web/app.js').read_text(encoding='utf8'); conf = (R / 'supabase/config.toml').read_text(); ko = 0
+def ck(nom, vrai):
+    global ko; ko += not vrai; print(('ok  ' if vrai else 'KO  ') + nom)
+ck("04. l'intervenant a le bouton « J'ai travaillé »", """data-a="workerReport" data-x="${j.id}">J'ai travaillé""" in app)
+ck('09. les consignes préviennent : ni code ni clé', "un code d'entrée ni l'endroit d'une clé" in app)
+ck('11. un candidat retiré ou écarté automatiquement peut se représenter', "o.status === 'withdrawn' || (o.status === 'refused' && o.auto_refused)" in app)
+ck('12. le code reste affiché 2 h après le créneau', "codeOuvert(j) && j.validation === 'code'" in app and 'pendant le créneau' not in app)
+ck('15. les alertes sont affichées en modération', "'alertes_liste'" in app and 'data-a="alerteFermer"' in app)
+# Chaque bouton doit avoir son action
+actions = set(re.findall(r'data-a="(\w+)"', app)); corps = app[app.index('const A = {'):]
+for a in sorted(x for x in actions if not re.search(r'(^|[\s,{])(async )?' + x + r'\s*[(:]', corps, re.M)): ck(f'le bouton « {a} » a une action', False)
+# 16. Une fonction appelée sans connexion doit être déclarée, sinon la prochaine mise en ligne la casse
+for f in sorted((R / 'supabase/functions').glob('*/index.ts')):
+    src = f.read_text(encoding='utf8'); ouverte = not re.search(r'currentUser\(req\)|auth\.getUser\(', src)
+    ck(f'16. réglage de connexion de {f.parent.name}', ouverte == (f'[functions.{f.parent.name}]' in conf))
+# 16. Toute tâche programmée doit être créée par le projet, pas à la main
+mig = ''.join(p.read_text(encoding='utf8') for p in (R / 'supabase/migrations').glob('*.sql'))
+for t in ['release-due', 'payout-due', 'menage']: ck(f'16. la tâche {t} est créée par le projet', f"cron.schedule('confia-{t}'" in mig)
+print(f'\n{ko} échec(s) dans l\'interface et les réglages'); sys.exit(1 if ko else 0)

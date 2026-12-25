@@ -1,8 +1,10 @@
 // Démarre la vérification d'identité : pièce d'identité photographiée en direct + selfie comparé.
 // Stripe Identity fait la vérification ; on ne stocke jamais la pièce ni le selfie chez nous.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { admin, applyIdentity, currentUser, handler, json, SITE_URL, stripe } from "../_shared/common.ts";
 
-Deno.serve(handler(async (req) => {
+Deno.serve(suivi(VERSION, handler(async (req) => {
   const user = await currentUser(req);
   const body = await req.json().catch(() => ({}));
   // Au retour de Stripe : on demande directement le résultat (sans attendre le webhook)
@@ -26,4 +28,4 @@ Deno.serve(handler(async (req) => {
   await admin.from("profiles_private")
     .update({ identity_session_id: session.id, identity_status: "processing" }).eq("id", user.id);
   return json({ url: session.url });
-}));
+})));

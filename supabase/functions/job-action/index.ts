@@ -1,31 +1,27 @@
 // Toutes les actions sur une mission en cours, vérifiées côté serveur :
 // photo avant / après, envoi pour validation, code, confirmation, signalement.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import {
-  admin, compensateWorker, currentUser, handler, HttpError, json, LATE_CANCEL_FEE, LATE_CANCEL_HOURS, LATE_CANCEL_WORKER_SHARE,
-  MAX_CODE_TRIES, openDispute,
-  refund, releaseToWorker, REVIEW_HOURS, yellowCard,
+  admin, CODE_GRACE_HOURS, currentUser, fermerPaiement, handler, HttpError, json, LATE_CANCEL_FEE, LATE_CANCEL_HOURS,
+  MAX_CODE_TRIES, metres, openDispute, prevenuATemps, reglerAnnulation, releaseToWorker, REVIEW_HOURS, sur, yellowCard,
 } from "../_shared/common.ts";
 
 const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOString();
 
 // Contrôle de position des photos : plus de 500 m de l'adresse, ou position absente → pas de paiement automatique
 const MAX_PHOTO_DISTANCE_M = 500;
-function meters(aLat: number, aLng: number, bLat: number, bLng: number) {
-  const r = Math.PI / 180, h = Math.sin((bLat - aLat) * r / 2) ** 2
-    + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin((bLng - aLng) * r / 2) ** 2;
-  return 12742000 * Math.asin(Math.sqrt(h));
-}
 async function positionFlag(job: any): Promise<string | null> {
   const pts = [[job.before_lat, job.before_lng], [job.after_lat, job.after_lng]];
   if (pts.some(([a, b]) => a == null || b == null)) return "Position absente sur une photo";
   const { data: p } = await admin.from("mission_private").select("lat, lng").eq("mission_id", job.mission_id).maybeSingle();
   if (p?.lat == null || p?.lng == null) return null; // adresse introuvable sur la carte : on ne pénalise pas l'intervenant
-  const d = Math.max(...pts.map(([a, b]) => meters(a, b, p.lat, p.lng)));
+  const d = Math.max(...pts.map(([a, b]) => metres(a, b, p.lat, p.lng)));
   if (d <= MAX_PHOTO_DISTANCE_M) return null;
   return `Photo prise à environ ${d < 1000 ? `${Math.round(d / 100) * 100} m` : `${(d / 1000).toFixed(1).replace(".", ",")} km`} de l'adresse`;
 }
 
-Deno.serve(handler(async (req) => {
+Deno.serve(suivi(VERSION, handler(async (req) => {
   const user = await currentUser(req);
   const body = await req.json();
   const { data: job } = await admin.from("jobs").select("*, missions(slot_start, slot_end, title)").eq("id", body.job_id).single();
@@ -36,6 +32,15 @@ Deno.serve(handler(async (req) => {
 
   const needStarted = () => { if (!job.started_at) throw new HttpError(409, "Touchez d'abord « Commencer la mission »."); };
   const slotStart = Date.parse(job.missions.slot_start), slotEnd = Date.parse(job.missions.slot_end);
+
+  // Change la mission seulement si elle est encore dans l'état lu au départ
+  const changer = async (x: Record<string, unknown>) => {
+    let q = admin.from("jobs").update(x).eq("id", job.id).eq("status", job.status);
+    if (!job.started_at) q = q.is("started_at", null);
+    const r = sur(await q.select("*"));
+    if (!r?.length) throw new HttpError(409, "La mission vient de changer. Actualisez la page.");
+    return r[0] as any;
+  };
 
   switch (body.action) {
     // L'intervenant commence la mission (à partir de 1 h avant le début, jusqu'à la fin du créneau)
@@ -48,7 +53,7 @@ Deno.serve(handler(async (req) => {
       const now = Date.now();
       if (now < slotStart - 3600_000) throw new HttpError(409, "Trop tôt : vous pourrez commencer 1 h avant le début.");
       if (now > slotEnd) throw new HttpError(409, "Le créneau est terminé.");
-      await admin.from("jobs").update({ started_at: new Date().toISOString(), start_lat: lat, start_lng: lng }).eq("id", job.id);
+      await changer({ started_at: new Date().toISOString(), start_lat: lat, start_lng: lng });
       return json({ ok: true });
     }
 
@@ -59,28 +64,18 @@ Deno.serve(handler(async (req) => {
         throw new HttpError(409, "Cette mission ne peut plus être annulée.");
       const late = slotStart - Date.now() < LATE_CANCEL_HOURS * 3600_000;
       const reason = String(body.reason ?? "").trim().slice(0, 500) || null;
-      let fee = 0, red = false;
-      if (job.status === "paid") {
-        // l'intervenant annule : remboursement total ; le demandeur annule tard : frais retenus
-        fee = isRequester && late ? Math.round(job.price_cents * LATE_CANCEL_FEE) : 0;
-        await refund(job, fee ? job.price_cents - fee : undefined);
-        // l'intervenant qui s'était libéré touche sa part des frais
-        if (fee) await compensateWorker(job, Math.round(job.price_cents * LATE_CANCEL_WORKER_SHARE));
-      }
-      const { data: done } = await admin.from("jobs").update({
-        status: "cancelled", cancelled_by: user.id, cancel_reason: reason, cancel_fee_cents: fee,
-        closed_at: new Date().toISOString(),
-      }).eq("id", job.id).in("status", ["awaiting_payment", "paid"]).is("started_at", null).select("id");
-      if (!done?.length) throw new HttpError(409, "Mission déjà modifiée.");
-      if (isWorker) {
-        // la mission repart en ligne si le créneau n'est pas passé
-        await admin.from("missions").update({ status: slotStart > Date.now() ? "open" : "closed" }).eq("id", job.mission_id);
-        await admin.from("offers").update({ status: "withdrawn" }).eq("id", job.offer_id);
-        if (late) red = await yellowCard(user.id);
-      } else {
-        await admin.from("missions").update({ status: "cancelled" }).eq("id", job.mission_id);
-      }
-      return json({ ok: true, fee_cents: fee, yellow_card: isWorker && late, red_card: red });
+      const fee = job.status === "paid" && isRequester && late ? Math.round(job.price_cents * LATE_CANCEL_FEE) : 0;
+      // Carton : seulement si la mission était payée, et assez tôt pour être une vraie parole donnée
+      const carton = isWorker && late && job.status === "paid" && prevenuATemps(job, slotStart);
+      // On annule d'abord, on rembourse ensuite : personne ne peut commencer une mission en cours de remboursement
+      const annulee = await changer({
+        status: "cancelled", cancelled_by: user.id, cancel_reason: reason, cancel_fee_cents: fee, closed_at: new Date().toISOString(),
+      });
+      if (job.status === "awaiting_payment") await fermerPaiement(job); else await reglerAnnulation(annulee);
+      if (isWorker) sur(await admin.rpc("remettre_en_ligne", { p_mission: job.mission_id, p_garder: false }));
+      else sur(await admin.from("missions").update({ status: "cancelled" }).eq("id", job.mission_id));
+      const red = carton ? await yellowCard(user.id) : false;
+      return json({ ok: true, fee_cents: fee, yellow_card: carton, red_card: red });
     }
 
     // L'intervenant a déposé une photo dans le stockage : on enregistre l'heure du serveur et la position
@@ -100,9 +95,9 @@ Deno.serve(handler(async (req) => {
       if (!path.startsWith(`${job.id}/`)) throw new HttpError(400, "Fichier invalide.");
       const { data: f } = await admin.storage.from("proofs").list(String(job.id), { search: path.split("/")[1] });
       if (!f?.length) throw new HttpError(400, "Photo introuvable, veuillez réessayer.");
-      await admin.from("jobs").update({
+      await changer({
         [`${kind}_path`]: path, [`${kind}_at`]: new Date().toISOString(), [`${kind}_lat`]: lat, [`${kind}_lng`]: lng,
-      }).eq("id", job.id);
+      });
       return json({ ok: true });
     }
 
@@ -110,46 +105,38 @@ Deno.serve(handler(async (req) => {
     case "submit": {
       if (!isWorker || job.status !== "paid" || !job.before_path || !job.after_path) throw new HttpError(409, "Il manque une photo.");
       const flag = await positionFlag(job);
-      await admin.from("jobs").update({
+      await changer({
         status: "in_review", position_flag: flag, review_deadline: deadline(),
         ended_at: new Date().toISOString(), end_lat: lat, end_lng: lng,
-      }).eq("id", job.id);
+      });
       return json({ ok: true, review_deadline: deadline(), flagged: !!flag });
     }
 
     // Code donné par le demandeur à la fin de la mission
     case "code": {
       if (!isWorker || job.status !== "paid" || job.validation !== "code") throw new HttpError(403, "Action impossible.");
-      needStarted();
-      const { count } = await admin.from("code_attempts").select("id", { count: "exact", head: true }).eq("job_id", job.id);
-      if ((count ?? 0) >= MAX_CODE_TRIES) throw new HttpError(429, "Trop d'essais : la saisie est bloquée.");
-      const entered = String(body.code ?? "").trim();
-      const { data: secret } = await admin.from("job_secrets").select("code").eq("job_id", job.id).single();
-      const now = Date.now();
-      const ok = entered === secret?.code;
-      const inSlot = now >= Date.parse(job.missions.slot_start) && now <= Date.parse(job.missions.slot_end);
-      await admin.from("code_attempts").insert({ job_id: job.id, code_entered: entered, ok, in_slot: inSlot, lat, lng });
-      const tries = (count ?? 0) + 1;
-
-      if (!ok) {
-        if (tries >= MAX_CODE_TRIES) {
-          await openDispute(job.id, `${MAX_CODE_TRIES} codes faux saisis.`, null);
-          return json({ result: "blocked" });
-        }
-        return json({ result: "wrong", left: MAX_CODE_TRIES - tries });
+      if (Date.now() < slotStart - 3600_000) throw new HttpError(409, "Trop tôt : le code se saisit à la fin de la mission.");
+      const res = sur(await admin.rpc("essayer_code", {
+        p_job: job.id, p_code: String(body.code ?? "").trim().slice(0, 10), p_max: MAX_CODE_TRIES, p_marge: `${CODE_GRACE_HOURS} hours`, p_lat: lat, p_lng: lng,
+      })) as string;
+      if (res === "ferme") throw new HttpError(409, "La mission vient de changer. Actualisez la page.");
+      if (res.startsWith("faux:")) return json({ result: "wrong", left: Number(res.slice(5)) });
+      if (res === "bloque") {
+        await openDispute(job.id, `${MAX_CODE_TRIES} codes faux saisis.`, null).catch((e) => { if (!(e instanceof HttpError)) throw e; });
+        return json({ result: "blocked" });
       }
-      if (!inSlot) {
-        await openDispute(job.id, "Code bon mais saisi hors du créneau prévu.", null);
+      if (res === "hors_creneau") {
+        await openDispute(job.id, `Code bon mais saisi plus de ${CODE_GRACE_HOURS} h après le créneau.`, null);
         return json({ result: "out_of_slot" });
       }
-      await admin.from("jobs").update({
-        status: "in_review", review_deadline: deadline(),
+      // Le bon code prouve la présence : l'oubli de « Commencer » ne compte plus
+      await changer({
+        status: "in_review", review_deadline: deadline(), started_at: job.started_at ?? new Date().toISOString(),
         ended_at: new Date().toISOString(), end_lat: lat, end_lng: lng,
-      }).eq("id", job.id);
+      });
       return json({ result: "ok", review_deadline: deadline() });
     }
 
-    // Le demandeur confirme : paiement immédiat
     // Le demandeur confirme : paiement immédiat.
     // Possible aussi après la fin du créneau si l'intervenant n'a rien envoyé (« la mission a bien eu lieu »)
     case "confirm": {
@@ -181,4 +168,4 @@ Deno.serve(handler(async (req) => {
     }
   }
   throw new HttpError(400, "Action inconnue.");
-}));
+})));

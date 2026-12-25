@@ -3,11 +3,12 @@
 //  finish   : au retour de Stripe, l'identité est-elle vérifiée ?
 //  complete : adresse postale + justificatif -> création du compte (l'appli envoie ensuite l'email de connexion)
 //  retry  : nouvelle tentative de vérification pour la même inscription
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import Stripe from "npm:stripe@16.12.0";
+import { identiteDejaPrise, lireIdentite, stripe } from "../_shared/common.ts";
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
-const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", { apiVersion: "2024-06-20", httpClient: Stripe.createFetchHttpClient() });
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -16,7 +17,6 @@ const cors = {
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const sha = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).map((b) => b.toString(16).padStart(2, "0")).join("");
-const norm = (x: string) => (x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
 const clean = (x: unknown, max = 80) => String(x ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 
 async function newSession(id: string) {
@@ -86,31 +86,22 @@ async function start(b: any) {
 async function finish(b: any) {
   const s = await load(b);
   if (s.status === "done") return json({ status: "done", email: s.email });
-  if (s.status === "duplicate") return json({ status: "duplicate" });
+  if (s.status === "duplicate" || s.status === "minor") return json({ status: s.status });
   if (s.status === "identity_ok") return json({ status: "verified" });
-  const v0: any = await stripe.identity.verificationSessions.retrieve(s.identity_session_id);
+  const { v, o, refus, hash, naissance } = await lireIdentite(s.identity_session_id);
   // pas encore commencée ou abandonnée en route : on propose d'ouvrir / refaire la vérification
-  if (v0.status === "requires_input" && !v0.last_error) return json({ status: "not_started" });
-  if (v0.status === "requires_input" || v0.status === "canceled") return json({ status: "failed" });
-  if (v0.status !== "verified") return json({ status: "processing" });
-  let v: any = v0;
-  try { v = await stripe.identity.verificationSessions.retrieve(s.identity_session_id, { expand: ["verified_outputs", "verified_outputs.dob"] }); } catch (e) { console.error("expand", e); }
-
-  // Une seule identité = un seul compte (contrôle actif en production ; en test Stripe donne la même fausse identité à tous)
-  let hash: string | null = null;
-  const o = v.verified_outputs ?? {};
-  if (v.livemode && o.last_name && o.first_name && o.dob) {
-    hash = await sha(`${norm(o.last_name)}|${norm(o.first_name)}|${o.dob.year}-${o.dob.month}-${o.dob.day}`);
-    const { data: other } = await db.from("profiles_private").select("id").eq("identity_hash", hash).maybeSingle();
-    // Un compte fermé après un carton ne peut pas revenir sous une autre adresse
-    const { data: ferme } = await db.from("closed_identities").select("identity_hash").eq("identity_hash", hash).maybeSingle();
-    if (other || ferme) { await db.from("signups").update({ status: "duplicate" }).eq("id", s.id); return json({ status: "duplicate" }); }
-  }
-  await db.from("signups").update({
+  if (v.status === "requires_input" && !v.last_error) return json({ status: "not_started" });
+  if (v.status === "requires_input" || v.status === "canceled") return json({ status: "failed" });
+  if (v.status !== "verified") return json({ status: "processing" });
+  // Pièce illisible : on s'arrête là (l'administrateur est prévenu). Mineur ou déjà inscrit : refusé.
+  if (refus === "incomplete") return json({ status: refus });
+  const non = refus ?? (await identiteDejaPrise(hash) ? "duplicate" : null);
+  if (non) { await db.from("signups").update({ status: non }).eq("id", s.id); return json({ status: non }); }
+  const { error } = await db.from("signups").update({
     status: "identity_ok", identity_hash: hash,
-    ...(v.livemode && o.first_name ? { first_name: o.first_name } : {}),
-    ...(v.livemode && o.last_name ? { last_name: o.last_name } : {}),
+    ...(v.livemode ? { first_name: o.first_name, last_name: o.last_name, birthdate: naissance } : {}),
   }).eq("id", s.id);
+  if (error) throw error;
   return json({ status: "verified" });
 }
 
@@ -142,7 +133,7 @@ async function complete(b: any) {
   return json({ status: "done", email: s.email });
 }
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const b = await req.json();
@@ -159,4 +150,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: e instanceof Error && /Inscription/.test(e.message) ? e.message : "Erreur serveur, veuillez réessayer." }, 500);
   }
-});
+}));

@@ -1,7 +1,9 @@
 // Décision de l'admin sur un litige : payer l'intervenant, rembourser, ou partager 50/50.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { admin, currentUser, handler, HttpError, json, refundRequester, releaseToWorker, splitHalf } from "../_shared/common.ts";
 
-Deno.serve(handler(async (req) => {
+Deno.serve(suivi(VERSION, handler(async (req) => {
   const user = await currentUser(req);
   const { data: me } = await admin.from("profiles").select("is_admin").eq("id", user.id).single();
   if (!me?.is_admin) throw new HttpError(403, "Admin uniquement.");
@@ -18,4 +20,4 @@ Deno.serve(handler(async (req) => {
     status: decision, decided_by: user.id, decided_at: new Date().toISOString(), note: note ?? null,
   }).eq("id", d.id);
   return json({ ok: true });
-}));
+})));

@@ -1,0 +1,12 @@
+# Chaque jour : le serveur en ligne est-il bien celui du projet ? Rouge = une fonction est en retard.
+name: Surveillance du serveur
+on:
+  schedule: [{ cron: "23 6 * * *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  serveur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 outils/versions.py --en-ligne

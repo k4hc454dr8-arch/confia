@@ -1,5 +1,7 @@
 // Crée (ou reprend) le compte de versement de l'intervenant chez Stripe (Accounts v2, rôle « recipient »).
 // Stripe y vérifie son identité et son IBAN : obligatoire pour recevoir de l'argent.
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
@@ -23,7 +25,7 @@ async function v2(method: string, path: string, body?: unknown) {
   return d;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
@@ -76,4 +78,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: "Erreur serveur, veuillez réessayer." }, 500);
   }
-});
+}));

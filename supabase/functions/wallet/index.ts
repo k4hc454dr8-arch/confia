@@ -1,5 +1,7 @@
 // Porte-monnaie de l'intervenant : l'argent est gardé par Stripe sur son propre compte (jamais par Confia).
 // Lecture du solde, historique, et virement vers sa banque (instantané si sa banque l'accepte, sinon classique).
+import { suivi } from "../_shared/suivi.ts";
+import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
@@ -39,7 +41,7 @@ async function balance(account: string) {
   return { available: euros(b.available), pending: euros(b.pending), instant, instant_fee, destination: best?.destination as string | undefined };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(suivi(VERSION, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const { data: u } = await db.auth.getUser((req.headers.get("Authorization") ?? "").replace("Bearer ", ""));
@@ -89,4 +91,4 @@ Deno.serve(async (req) => {
     console.error(e);
     return json({ error: "Porte-monnaie indisponible, veuillez réessayer." }, 500);
   }
-});
+}));
