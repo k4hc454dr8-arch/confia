@@ -46,7 +46,7 @@ async function start(b: any) {
   const lim = new Date(); lim.setFullYear(lim.getFullYear() - 18);
   if (new Date(f.birthdate) > lim) return json({ error: "Vous devez avoir 18 ans ou plus pour vous inscrire." }, 400);
   if (f.birth_city.length < 2 || f.birth_country.length < 2) return json({ error: "Ville et pays de naissance obligatoires." }, 400);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email)) return json({ error: "Adresse email invalide." }, 400);
+  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(f.email)) return json({ error: "Adresse email invalide." }, 400);
   if (!/^\+33[67]\d{8}$/.test(f.phone)) return json({ error: "Numéro de mobile français obligatoire (06 ou 07)." }, 400);
   const photo = String(b.photo ?? "");
   if (!photo.startsWith("data:image/jpeg;base64,") || photo.length > 1_500_000) return json({ error: "Ajoutez votre photo de profil." }, 400);
@@ -55,10 +55,21 @@ async function start(b: any) {
   if (taken) return json({ error: "Cette adresse email a déjà un compte. Utilisez « J'ai déjà un compte »." }, 409);
   const { data: ph } = await db.from("profiles_private").select("id").eq("phone", f.phone).maybeSingle();
   if (ph) return json({ error: "Ce numéro est déjà utilisé par un autre compte. Un seul compte par personne." }, 409);
-  // une inscription inachevée avec le même email ou numéro est remplacée
-  await db.from("signups").delete().neq("status", "done").or(`email.eq.${f.email},phone.eq.${f.phone}`);
-  const { count } = await db.from("signups").select("id", { count: "exact", head: true }).eq("email", f.email).gte("created_at", new Date(Date.now() - 864e5).toISOString());
-  if ((count ?? 0) >= 5) return json({ error: "Trop de tentatives aujourd'hui avec cet email." }, 429);
+  // On compte AVANT tout ménage, sinon la limite s'efface elle-même.
+  // Deux requêtes séparées : aucune valeur venant du visiteur n'est collée dans un filtre.
+  const depuis = new Date(Date.now() - 864e5).toISOString();
+  const essais = await Promise.all([
+    db.from("signups").select("id", { count: "exact", head: true }).eq("email", f.email).gte("created_at", depuis),
+    db.from("signups").select("id", { count: "exact", head: true }).eq("phone", f.phone).gte("created_at", depuis),
+  ]);
+  if (Math.max(essais[0].count ?? 0, essais[1].count ?? 0) >= 5) {
+    return json({ error: "Trop de tentatives aujourd'hui. Réessayez demain." }, 429);
+  }
+  // Ménage : on ne retire que les inscriptions inachevées de plus de 24 h,
+  // pour que les tentatives récentes restent comptées.
+  for (const [col, val] of [["email", f.email], ["phone", f.phone]] as [string, string][]) {
+    await db.from("signups").delete().neq("status", "done").lt("created_at", depuis).eq(col, val);
+  }
 
   const id = crypto.randomUUID(), token = crypto.randomUUID() + crypto.randomUUID();
   const bytes = Uint8Array.from(atob(photo.split(",")[1]), (c) => c.charCodeAt(0));
