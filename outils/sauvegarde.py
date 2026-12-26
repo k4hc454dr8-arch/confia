@@ -2,9 +2,9 @@
 """Copie de secours de Confia : base, comptes et fichiers, dans UN fichier chiffré.
   sauvegarde.py faire <dossier>                    crée confia-AAAA-MM-JJ-HHMM.tar.gz.gpg, puis le relit pour vérifier
   sauvegarde.py verifier <fichier>                 ouvre le fichier et contrôle chaque table et chaque document
-  sauvegarde.py restaurer <fichier> <dossier>      recharge une base VIDE déjà construite par les migrations ; les documents vont dans <dossier>
+  sauvegarde.py restaurer <fichier> <dossier> [comptes-fermes.txt]   recharge une base VIDE déjà construite par les migrations ; les documents vont dans <dossier>
   sauvegarde.py verrou                             affiche l'empreinte du mot de passe de la base (jamais le mot de passe), à enregistrer dans la base
-  sauvegarde.py renvoyer <fichier>                 remet les documents dans le nouveau projet (après « restaurer »)
+  sauvegarde.py renvoyer <fichier> <dossier>                 remet les documents dans le nouveau projet (après « restaurer »)
 Réglages (variables) : PHRASE_SECRETE, BASE_URL, SUPABASE_URL ; pour « renvoyer » aussi CLE_FICHIERS (clé secrète du NOUVEAU projet).
 MOT_DE_PASSE_DERIVE=1 : le mot de passe du compte « sauvegarde » est calculé à partir de la phrase secrète, il n'est écrit nulle part.
 SANS_DOCUMENTS=1 : copie de la base et des comptes seulement ; les documents manquants sont comptés et annoncés.
@@ -109,13 +109,17 @@ def faire(dossier):
         tables |= {t: fiche(l) for t, l in comptes.items()}
         docs, effaces, sans = {}, 0, os.environ.get('SANS_DOCUMENTS') == '1'
         ticket = '' if sans else psql(ECRIRE + 'select public.copie_ouvrir()').strip()
-        for i, (b, n) in enumerate([] if sans else objets(texte)):
-            c = lire_document(b, n, ticket)
-            if c is None:
-                q = lambda s: "'" + s.replace("'", "''") + "'"
-                if psql(f'select count(*) from storage.objects where bucket_id = {q(b)} and name = {q(n)}').strip() != '0': raise Stop(f'Un document du dossier {b} est introuvable alors qu\'il devrait exister.')
-                effaces += 1; continue
-            (d / 'documents' / str(i)).write_bytes(c); docs[str(i)] = {'dossier': b, 'nom': n, 'empreinte': hashlib.sha256(c).hexdigest()}
+        try:
+            for i, (b, n) in enumerate([] if sans else objets(texte)):
+                c = lire_document(b, n, ticket)
+                if c is None:
+                    q = lambda s: "'" + s.replace("'", "''") + "'"
+                    if psql(f'select count(*) from storage.objects where bucket_id = {q(b)} and name = {q(n)}').strip() != '0': raise Stop(f'Un document du dossier {b} est introuvable alors qu\'il devrait exister.')
+                    effaces += 1; continue
+                (d / 'documents' / str(i)).write_bytes(c); docs[str(i)] = {'dossier': b, 'nom': n, 'empreinte': hashlib.sha256(c).hexdigest()}
+        finally:
+            # réussi ou raté, le ticket est annulé tout de suite : un nouveau le remplace, que personne ne lit
+            if ticket: psql(ECRIRE + "select length(public.copie_ouvrir())")
         (d / 'inventaire.json').write_text(json.dumps({'date': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tables': tables, 'documents': docs, 'documents_absents': len(objets(texte)) if sans else 0,
             'fichiers': {f: hashlib.sha256((d / f).read_bytes()).hexdigest() for f in ('donnees.sql', 'structure.sql', 'comptes.json')}}, ensure_ascii=False))
         with tarfile.open(t / 'c.tar.gz', 'w:gz') as z: z.add(d, 'confia')
@@ -124,6 +128,8 @@ def faire(dossier):
     ouvrir(sortie, lambda d, inv: resume('Copie faite et relue', inv, sortie))
     # la veille de Confia sait ainsi que la copie de cette nuit existe ; silence de 36 h = alerte dans l'appli
     if not sans: psql(ECRIRE + 'select public.sauvegarde_ok()')  # une copie sans les documents n'est pas « faite »
+    # Numéros (sans nom) des comptes fermés : après une restauration, ces personnes sont effacées de nouveau
+    (dossier / 'comptes-fermes.txt').write_text(psql('select id from public.profiles where closed_at is not null order by 1'))
     print(f'fichier={sortie.name}')
 
 def ouvrir(fichier, suite):
@@ -141,7 +147,25 @@ def ouvrir(fichier, suite):
 def resume(titre, inv, f):
     print(f"{titre} : {len(inv['tables'])} tables, {sum(x['lignes'] for x in inv['tables'].values())} lignes, {len(inv['documents'])} documents{', ATTENTION : ' + str(inv['documents_absents']) + ' documents NON copiés' if inv.get('documents_absents') else ''}, {pathlib.Path(f).stat().st_size / 1e6:.1f} Mo, du {inv['date'][:16].replace('T', ' à ')} UTC")
 
-def restaurer(fichier, dossier):
+def oublier(liste, dossier):
+    """Une ancienne copie contient encore les personnes parties depuis : on les efface de nouveau, avec leurs documents."""
+    ids = [x for x in pathlib.Path(liste).read_text().split() if re.fullmatch(r'[0-9a-f-]{36}', x)]
+    faits, main = 0, 0
+    for u in ids:
+        if psql(f"select count(*) from public.profiles where id = '{u}' and closed_at is null").strip() == '0': continue
+        try: f = json.loads(psql(f"select public.close_account_do('{u}')"))
+        except Stop: main += 1; continue
+        psql(f"update auth.users set email = 'ferme+{u}@comptes-fermes.invalid', phone = null, raw_user_meta_data = '{{}}', banned_until = now() + interval '100 years' where id = '{u}'; delete from auth.identities where user_id = '{u}'")
+        noms = [('address-docs', f.get('justificatif') or ''), ('avatars', urllib.parse.unquote((f.get('avatar') or '').split('/avatars/')[-1].split('?')[0]))]
+        racine = pathlib.Path(dossier).resolve()
+        for b in ('address-docs', 'avatars'): noms += [(b, str(p.relative_to(racine / b))) for p in (racine / b / u).rglob('*') if p.is_file()]
+        for b, n in noms:
+            p = (racine / b / n).resolve()
+            if n and racine in p.parents and p.is_file(): p.unlink()
+            if n: psql(f"set session_replication_role = replica; delete from storage.objects where bucket_id = '{b}' and name = '" + n.replace("'", "''") + "'")
+        faits += 1
+    print(f'Personnes parties depuis cette copie : {faits} effacées de nouveau' + (f', {main} À EFFACER À LA MAIN (mission en cours dans la copie)' if main else '') + '.')
+def restaurer(fichier, dossier, liste=None):
     if VRAIE_BASE in var('BASE_URL'): raise Stop('Refusé : cette adresse est celle de la vraie base de Confia. On restaure dans un projet vide.')
     if psql('select (select count(*) from public.profiles) + (select count(*) from auth.users)').strip() != '0': raise Stop('Refusé : cette base contient déjà des comptes. On restaure dans une base vide.')
     def suite(d, inv):
@@ -169,20 +193,28 @@ def restaurer(fichier, dossier):
             if pathlib.Path(dossier).resolve() not in p.parents: raise Stop('Nom de document dangereux.')
             p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes((d / 'documents' / i).read_bytes())
         resume('Restauration réussie, chaque table comparée', inv, fichier)
+        relus = {}
+        for x in inv['documents'].values():
+            if hashlib.sha256((pathlib.Path(dossier) / x['dossier'] / x['nom']).read_bytes()).hexdigest() != x['empreinte']: raise Stop('Un document restauré est abîmé.')
+            relus[x['dossier']] = relus.get(x['dossier'], 0) + 1
+        print('Documents revenus à l\'identique : ' + (', '.join(f'{b} {n}' for b, n in sorted(relus.items())) or 'aucun'))
+        if liste: oublier(liste, dossier)
     ouvrir(fichier, suite)
 
-def renvoyer(fichier):
+def renvoyer(fichier, dossier):
     if VRAIE_BASE in var('SUPABASE_URL'): raise Stop('Refusé : cette adresse est celle du vrai Confia. On renvoie les documents vers le nouveau projet.')
     k = var('CLE_FICHIERS')
     def suite(d, inv):
+        n = 0
         for i, x in inv['documents'].items():
-            c = (d / 'documents' / i).read_bytes(); u = f"{var('SUPABASE_URL')}/storage/v1/object/{urllib.parse.quote(x['dossier'])}/{urllib.parse.quote(x['nom'])}"
+            if not (pathlib.Path(dossier) / x['dossier'] / x['nom']).is_file(): continue  # effacé avec le compte de cette personne
+            n += 1; c = (d / 'documents' / i).read_bytes(); u = f"{var('SUPABASE_URL')}/storage/v1/object/{urllib.parse.quote(x['dossier'])}/{urllib.parse.quote(x['nom'])}"
             t = 'application/pdf' if c[:4] == b'%PDF' else 'image/png' if c[:4] == b'\x89PNG' else 'image/webp' if c[8:12] == b'WEBP' else 'image/jpeg'
             try: urllib.request.urlopen(urllib.request.Request(u, data=c, method='POST', headers={'Authorization': f'Bearer {k}', 'apikey': k, 'Content-Type': t, 'x-upsert': 'true'}), timeout=60).read()
             except urllib.error.URLError as e: raise Stop(f"Un document du dossier {x['dossier']} n'est pas passé ({e}).")
             relu = essayer(urllib.request.Request(u, headers={'Authorization': f'Bearer {k}', 'apikey': k}), 'Un document remis')
             if hashlib.sha256(relu or b'').hexdigest() != x['empreinte']: raise Stop(f"Un document du dossier {x['dossier']} est arrivé abîmé.")
-        print(f"{len(inv['documents'])} documents remis et relus.")
+        print(f'{n} documents remis et relus.')
     ouvrir(fichier, suite)
 
 if __name__ == '__main__':
@@ -191,8 +223,8 @@ if __name__ == '__main__':
         if os.environ.get('MOT_DE_PASSE_DERIVE') == '1' and a[:1] != ['verrou']: ENV['PGPASSWORD'] = mot_de_passe()
         if a[:1] == ['faire'] and len(a) == 2: faire(a[1])
         elif a[:1] == ['verifier'] and len(a) == 2: ouvrir(a[1], lambda d, inv: resume('Copie bonne', inv, a[1]))
-        elif a[:1] == ['restaurer'] and len(a) == 3: restaurer(a[1], a[2])
+        elif a[:1] == ['restaurer'] and len(a) in (3, 4): restaurer(*a[1:])
         elif a == ['verrou']: verrou()
-        elif a[:1] == ['renvoyer'] and len(a) == 2: renvoyer(a[1])
+        elif a[:1] == ['renvoyer'] and len(a) == 3: renvoyer(a[1], a[2])
         else: print(__doc__); sys.exit(2)
     except Stop as e: print('ÉCHEC :', e); sys.exit(1)

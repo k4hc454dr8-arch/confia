@@ -225,11 +225,32 @@ t("V6c. Compte fermé : la somme contestée reste, le reste part, l'administrate
   const x = await conteste(); await x.banque("created", "needs_response"); await sql`update profiles set closed_at = now() where id = ${x.w}`;
   S.panne = /GET transfers/; egal(await passe(x.c), []); S.panne = null; egal(await passe(x.c), [2000]); egal((await B.alertes("compte_ferme_bloque")).filter((a: any) => a.ref === x.w).length, 1);
 });
-t("S1. Documents de la copie : seulement avec le bon ticket, pendant 2 h, et en lecture", async () => {
-  B.fichiers.add("proofs/9/a.jpg"); const lire = (ticket: string, b: unknown = { dossier: "proofs", nom: "9/a.jpg" }, m = "POST") => B.appel("copie-fichier", b, undefined, m, { "x-ticket": ticket });
-  egal((await lire("")).status, 401); egal((await lire("a".repeat(64))).status, 401); const [{ t: k }] = await sql`select copie_ouvrir() t`;
-  const r = await lire(k); egal([r.status, r.d], [200, "contenu de proofs/9/a.jpg"]); egal((await lire(k, { dossier: "proofs", nom: "rien.jpg" })).status, 404); egal((await lire(k, {})).status, 400); egal((await lire(k, {}, "DELETE")).status, 401);
-  await sql`update copie_ticket set expire_at = now() - interval '1 second'`; egal((await lire(k)).status, 401); assert(!JSON.stringify(await sql`select * from copie_ticket`).includes(k)); assert(B.fichiers.has("proofs/9/a.jpg"));
+// Chaque essai vient d'une connexion différente, sauf quand on teste la limite
+let cx = 0; const guichet = (ticket: string | null, b: unknown = { dossier: "proofs", nom: "9/a.jpg" }, o: { m?: string; ip?: string; qui?: string; plus?: Record<string, string> } = {}) =>
+  B.appel("copie-fichier", b, o.qui, o.m ?? "POST", { ...(ticket === null ? {} : { "x-ticket": ticket }), "x-forwarded-for": o.ip ?? `10.0.0.${++cx}`, ...o.plus });
+const ticket = async () => (await sql`select copie_ouvrir() t`)[0].t as string;
+t("S1. Documents de la copie : sans ticket, faux, expiré, remplacé ou annulé = refusé ; bon ticket = lecture seule", async () => {
+  B.fichiers.add("proofs/9/a.jpg"); const avant = B.fichiers.size, vieux = await ticket(), k = await ticket(); assertMatch(k, /^[0-9a-f]{64}$/); assert(vieux !== k);
+  for (const x of [null, "", "a".repeat(64), k.slice(1), k + "0", k.toUpperCase(), "' or true --", vieux]) egal((await guichet(x)).status, 401, String(x).length + " caractères");
+  const r = await guichet(k); egal([r.status, r.d], [200, "contenu de proofs/9/a.jpg"]); egal((await guichet(k, { dossier: "proofs", nom: "rien.jpg" })).status, 404); for (const b of [{}, { dossier: "proofs" }, { dossier: 1, nom: 2 }]) egal((await guichet(k, b)).status, 400);
+  for (const m of ["GET", "DELETE", "PUT", "OPTIONS"]) egal((await guichet(k, {}, { m })).status, 401); egal(B.fichiers.size, avant);
+  const [l] = await sql`select extract(epoch from expire_at - now()) s, empreinte from copie_ticket`; assert(l.s <= 7200 && l.empreinte !== k);
+  await sql`update copie_ticket set expire_at = now() - interval '1 second'`; egal((await guichet(k)).status, 401); const z = await ticket(); egal((await guichet(z)).status, 200); await sql`select sauvegarde_ok()`; egal((await guichet(z)).status, 401); egal((await sql`select 1 from copie_ticket`).length, 0);
+});
+t("S2. Un membre, un administrateur et un visiteur ne peuvent ni créer, ni lire, ni vérifier un ticket, ni s'en servir", async () => {
+  const k = await ticket(); for (const u of [await B.membre(), await B.membre({ admin: true }), null]) {
+    for (const [f, b] of [["copie_ouvrir", {}], ["copie_ticket_ok", { p_ticket: k }], ["copie_comptes", { p_table: "users" }], ["sauvegarde_ok", {}]] as [string, unknown][]) egal((await B.rpc(u, f, b)).ok, false, f);
+    egal((await B.api(u, "GET", "copie_ticket")).ok, false); egal((await B.api(u, "POST", "copie_ticket", { empreinte: "a", expire_at: "2099-01-01" })).ok, false);
+    if (u) egal((await guichet(k, undefined, { qui: u })).status, 401); else egal((await guichet(k, undefined, { plus: { apikey: "cle-publique" } })).status, 401);
+  } egal((await guichet(k)).status, 200);
+});
+t("S3. Pas d'essais sans limite : 5 refus et la connexion n'est plus écoutée, même avec le bon ticket ; les autres passent", async () => {
+  const k = await ticket(), s = []; for (let i = 0; i < 8; i++) s.push((await guichet("b".repeat(64), undefined, { ip: "66.6.6.6" })).status); egal(s, [401, 401, 401, 401, 401, 429, 429, 429]); egal((await guichet(k, undefined, { ip: "66.6.6.6" })).status, 429); egal((await guichet(k, undefined, { ip: "77.7.7.7" })).status, 200);
+});
+t("S4. Le ticket n'est écrit dans aucun journal", async () => {
+  const lignes: string[] = [], o = { log: console.log, error: console.error, warn: console.warn, info: console.info }; for (const n of Object.keys(o)) (console as any)[n] = (...a: unknown[]) => lignes.push(a.map(String).join(" "));
+  const k = await ticket(), codes: number[] = []; try { codes.push((await guichet(k)).status, (await guichet(k, { dossier: "proofs", nom: "rien" })).status, (await guichet(k, {})).status, (await guichet("c".repeat(64))).status); B.rls.panne = /copie_ticket_ok/; codes.push((await guichet(k)).status); } finally { B.rls.panne = null; Object.assign(console, o); }
+  egal(codes, [200, 404, 400, 401, 500]); egal(lignes.filter((l) => l.includes(k)), []); egal((await sql`select 1 from net.appels where body::text like ${"%" + k + "%"}`).length, 0);
 });
 t("V4. Sans compte bancaire valide : pas de virement, un message par semaine", async () => {
   const { w, c } = await riche([[15]]); S.restreints.add(c); egal(await passe(c), []); egal((await sql`select payout_warned_at from profiles_private where id = ${w}`)[0].payout_warned_at !== null, true); S.restreints.delete(c);
