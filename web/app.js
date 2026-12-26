@@ -591,7 +591,7 @@ V.argent = async () => {
   const PST = { paid: '✓ Envoyé', pending: 'En cours', in_transit: 'En route', failed: 'Échoué, argent rendu', canceled: 'Annulé' };
   return `${back}
   <div class="lock"><span>Votre argent</span><div class="big">${eur(total)}</div></div>
-  ${w.retenu ? `<div class="card"><b>${eur(w.retenu)} retenus</b><p class="tiny">Un demandeur conteste ce paiement auprès de sa banque. Cette somme attend la réponse de la banque, 75 jours au plus. Le reste de votre argent est libre.</p></div>` : ''}
+  ${w.retenu ? `<div class="card"><b>${eur(w.retenu)} retenus</b><p class="tiny">Un demandeur conteste ce paiement auprès de sa banque. Cette somme attend la réponse de la banque, puis la décision de Confia. Le reste de votre argent est libre.</p></div>` : ''}
   ${w.instant >= 40 ? `<button class="btn big-go" data-a="payout" data-x="instant" data-k="${w.instant}-${w.instant_fee || 0}">⚡ Virer ${eur(w.instant)} tout de suite</button><p class="tiny">Sur votre compte bancaire, en général en moins de 30 minutes.${w.instant_fee ? ` <b>Frais : ${eur(w.instant_fee)}</b>, déjà retirés de ce montant.` : ''}</p>` : ''}
   ${w.available >= 100 ? `<button class="btn alt" data-a="payout" data-x="standard" data-k="${w.available}">Virement classique : ${eur(w.available)}</button><p class="tiny"><b>Gratuit.</b> Arrive en quelques jours ouvrés.</p>` : ''}
   ${!total ? '<p class="mut">Rien pour le moment. L\'argent de vos missions validées arrivera ici.</p>'
@@ -815,6 +815,7 @@ V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'
   <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
   <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire : virement classique gratuit, ou virement instantané avec 1 % de frais, affichés avant de valider.</p></div>
   <div class="card"><h3>Validation</h3><p>À la fin, le demandeur donne un code à l'intervenant. Selon la mission, l'intervenant envoie aussi des photos avant / après. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf s'il n'a pas eu le code ou si la mission a duré à peine quelques minutes : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
+  <div class="card"><h3>En cas de litige</h3><p>${REGLE_LITIGE}</p></div>
   <div class="card"><h3>Points et classement</h3><p>À date égale, les demandes des personnes qui ont le plus de points s'affichent en premier. Le demandeur voit aussi en premier les candidats qui ont le plus de points. La note en étoiles reste toujours affichée.</p>${SCORE_RULES}</div>
   <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant. Si personne n'est venu, touchez « L'intervenant n'est pas venu » 15 minutes après l'heure : vous êtes remboursé en totalité.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune en 12 mois, le compte est exclu. Pas de carton si la mission a été payée moins de 2 h avant le début.</p></div>
   <p class="tiny" style="margin-top:16px"><a href="#cgu">Conditions d'utilisation</a> · <a href="#confidentialite">Confidentialité</a> · <a href="#mentions">Mentions légales</a></p>
@@ -902,7 +903,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <p>La position de l'intervenant est enregistrée au début de la mission. Si une photo est prise à plus de 500 mètres de l'adresse ou sans position, ou si la mission a duré à peine quelques minutes, il n'y a pas de paiement automatique : le demandeur doit valider lui-même. Sans réponse sous 48 heures, l'équipe Confia tranche.</p></div>
 <div class="card"><h3>5. Annuler</h3><p><b>Le demandeur</b> annule gratuitement plus de 24 h avant le début. Moins de 24 h avant, 30 % du prix sont retenus : la moitié dédommage l'intervenant, l'autre moitié revient à Confia. Une fois l'heure passée, on n'annule plus : si l'intervenant n'est pas venu, le demandeur le signale et il est remboursé en totalité, sauf si l'intervenant répond dans les 2 heures. Le reste est remboursé sur la carte utilisée pour payer.</p>
 <p><b>L'intervenant</b> qui annule moins de 24 h avant, ou qui ne se présente pas, reçoit un carton jaune et ne peut plus postuler pendant 48 heures. Le demandeur est intégralement remboursé. Au deuxième carton jaune en 12 mois, le compte est exclu définitivement. Aucun carton n'est donné si la mission a été payée moins de 2 heures avant le début.</p></div>
-<div class="card"><h3>6. Litiges</h3><p>En cas de problème, chacun peut appuyer sur <b>Signaler</b>. L'argent reste bloqué. L'équipe Confia examine les preuves disponibles — photos, horaires, position, code — et décide : payer l'intervenant, rembourser le demandeur, ou partager le montant en deux. Cette décision est prise de bonne foi et ne prive personne de ses droits devant la justice.</p></div>
+<div class="card"><h3>6. Litiges</h3><p>En cas de problème, chacun peut appuyer sur <b>Signaler</b>. L'argent reste bloqué. L'équipe Confia examine les preuves disponibles — photos, horaires, position, code — et décide : payer l'intervenant, rembourser le demandeur, ou partager le montant en deux.</p><p>${REGLE_LITIGE}</p><p>Cette décision est prise de bonne foi et ne prive personne de ses droits devant la justice.</p></div>
 <div class="card"><h3>7. Impôts et cotisations</h3><p>Les sommes reçues par l'intervenant sont un revenu. <b>C'est à lui de les déclarer</b> et de payer les cotisations sociales éventuelles. Confia n'est pas son employeur et ne retient ni impôt ni cotisation à sa place.</p>
 <p>Si cette activité devient régulière, l'intervenant doit en principe se déclarer, par exemple comme micro-entrepreneur. Confia transmet chaque année à l'administration fiscale le récapitulatif des sommes perçues, comme la loi l'y oblige, et vous en envoie une copie.</p>
 <p>Pour en savoir plus : <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p></div>
@@ -913,7 +914,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <div class="card"><h3>10. Responsabilité</h3><p>Confia vérifie l'identité et le domicile de ses membres, mais ne peut pas garantir la qualité d'une prestation ni le comportement d'une personne. Le demandeur et l'intervenant restent responsables l'un envers l'autre.</p>
 <p>Chacun reste responsable des dommages qu'il cause. Il est fortement conseillé à l'intervenant de disposer d'une assurance responsabilité civile.</p>
 <p>Confia s'efforce d'assurer un service continu, sans pouvoir le garantir en cas de panne ou de maintenance.</p></div>
-<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie. L'argent qui y reste est viré sur votre compte bancaire 14 jours après votre dernière mission payée. Si un demandeur conteste un paiement auprès de sa banque, la somme contestée est retenue dans le porte-monnaie jusqu'à la réponse, et 75 jours au plus.</p></div>
+<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie. L'argent qui y reste est viré sur votre compte bancaire 14 jours après votre dernière mission payée. Si un demandeur conteste un paiement auprès de sa banque, la somme contestée est retenue dans le porte-monnaie jusqu'à la réponse de la banque, puis la décision de Confia.</p></div>
 <div class="card"><h3>12. Modification et droit applicable</h3><p>Ces conditions peuvent être modifiées. Les membres sont prévenus avant l'entrée en vigueur des changements. Le droit français s'applique. En cas de litige, une solution amiable est recherchée en priorité, notamment par la médiation indiquée dans les mentions légales.</p></div>`;
 
 V.profil = async () => {
@@ -1168,14 +1169,16 @@ V.suivi = async () => {
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
     ${j.status === 'cancelled' ? `<p class="tiny">${POURQUOI.intervenant[j.cancel_reason] ? POURQUOI.intervenant[j.cancel_reason] : j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : j.cancel_reason === 'no_show_sans_carton' ? "Mission non commencée. Elle avait été payée trop près du début : aucun carton." : j.cancelled_by === j.worker ? 'Vous avez annulé cette mission.' : j.cancel_fee_cents ? `Annulée par le demandeur moins de 24 h avant. <b>${eur(Math.round(j.price_cents * .15))} de dédommagement</b> ajoutés à votre porte-monnaie.` : 'Annulée par le demandeur.'}</p>` : ''}
-    ${j.status === 'in_review' && j.position_flag ? `<p class="tiny"><b>${esc(j.position_flag)}.</b> Le demandeur doit valider lui-même : il n'y a pas de paiement automatique. Sans réponse sous 48 h, l'équipe Confia décide.</p>` : j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
+    ${j.status === 'disputed' ? `<a class="btn" href="#litige-${j.id}">Donner ma version</a>` : ''}
+    ${j.status === 'in_review' && j.position_flag ? `<p class="tiny"><b>${esc(j.position_flag)}.</b> Le demandeur doit valider lui-même : il n'y a pas de paiement automatique. Sans réponse sous 48 h, un litige s'ouvre : chacun a 14 jours pour donner sa version. <a href="#aide">La règle</a></p>` : j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
     ${j.status === 'released' ? `<div class="prix"><span>Ajouté à votre porte-monnaie</span><b>${eur(j.price_cents - j.fee_cents)}</b></div><p class="tiny">Cette somme est un revenu : c'est à vous de la déclarer. <a href="#cgu">En savoir plus</a></p><a class="btn" href="#argent">Ouvrir mon porte-monnaie</a>` : ''}${rateBtn(j, j.req_p)}
   </div>`;
   const askCard = j => `<div class="card">${badge(j.status)}<div class="who" style="margin-top:8px">${av(j.worker_p)}<h3>${esc(j.missions.title)}</h3></div>
     <p class="tiny">${nm(j.worker_p)} · ${starTxt(j.worker_p)} · ${slot(j.missions)} · ${eur(j.price_cents)}</p>${ficheLink(j.worker_p)}
-    ${j.status === 'awaiting_payment' && Date.parse(j.missions.slot_start) <= Date.now() ? '<p class="tiny">Le créneau est déjà commencé : cette mission ne peut plus être payée. Publiez une nouvelle demande.</p>' : j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
+    ${j.status === 'awaiting_payment' && Date.parse(j.missions.slot_start) <= Date.now() ? '<p class="tiny">Le créneau est déjà commencé : cette mission ne peut plus être payée. Publiez une nouvelle demande.</p>' : j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">${LITIGE_COURT}</p><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
     ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
     ${['paid','in_review'].includes(j.status) ? `<a class="btn" href="#encours-${j.id}">Ouvrir la mission</a>` : ''}
+    ${j.status === 'disputed' ? `<a class="btn" href="#litige-${j.id}">Donner ma version</a>` : ''}
     ${avantDebut(j)}
     ${verdict(j, false)}
     ${j.status === 'cancelled' ? `<p class="tiny">${POURQUOI.demandeur[j.cancel_reason] ? POURQUOI.demandeur[j.cancel_reason] + (j.paid_at ? ` Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.` : '') : j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'no_show_sans_carton' ? "Mission non faite : elle a été confirmée trop tard. Vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'paiement_tardif' ? "Votre paiement est arrivé après le début du créneau : il est remboursé en totalité, " + CARTE + '.' : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus. ${eur(j.price_cents - j.cancel_fee_cents)} vous sont remboursés ${CARTE}.` : !j.paid_at ? 'Annulée avant le paiement.' : j.cancelled_by === j.worker ? `Annulée par l'intervenant. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}. Votre demande est remise en ligne.` : `Annulée. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.`}</p>` : ''}
@@ -1216,7 +1219,7 @@ V.travail = async id => {
   const pj = m0proche(j) ? (await rpc('proche_of_job', { p_job: j.id }).catch(() => null))?.[0] : null;
   const m = j.missions, now = Date.now(), start = Date.parse(m.slot_start), end = Date.parse(m.slot_end);
   S.mapFor = { dest: ad?.lat ? [ad.lat, ad.lng] : null };
-  const top = `<a class="back" href="#suivi">← Suivi</a>
+  let top = `<a class="back" href="#suivi">← Suivi</a>
     <div id="map" class="map"></div><p id="dist" class="tiny" style="margin:6px 0 0">Localisation en cours…</p>
     <h2>${esc(m.title)}</h2>
     <div class="info"><div><span>Adresse</span><b>${esc(ad?.address || '—')}${ad?.address ? `<br><a class="tiny" href="https://maps.apple.com/?daddr=${encodeURIComponent(ad.address)}" target="_blank" rel="noopener">Itinéraire</a>` : ''}</b></div>
@@ -1225,7 +1228,8 @@ V.travail = async id => {
       <p class="tiny">${esc(RELDE[pj.relation] || 'Le proche')} de ${esc(pj.demandeur)}, qui suit la mission à distance.</p>
       ${pj.phone ? `<p><a class="btn alt" href="tel:${esc(pj.phone)}">📞 Appeler ${esc(pj.first_name)} · ${esc(telLisible(pj.phone))}</a></p><p class="tiny">Prévenez-la de votre arrivée, cela rassure.</p>` : ''}
       ${pj.notes ? `<p class="tiny"><b>Consignes :</b> « ${esc(pj.notes)} »</p>` : ''}</div>` : ''}`;
-  if (j.status !== 'paid') return top + `<div class="card"><b>${JST[j.status]}</b>${j.started_at ? `<p class="tiny">Commencée à ${hm(j.started_at)}${j.ended_at ? ` · terminée à ${hm(j.ended_at)}` : ''}</p>` : ''}</div>`;
+  if (j.status === 'paid') top += `<p class="tiny">${LITIGE_COURT}</p>`;
+  if (j.status !== 'paid') return top + `${j.status === 'disputed' ? `<a class="btn" href="#litige-${j.id}">Donner ma version</a>` : ''}<div class="card"><b>${JST[j.status]}</b>${j.started_at ? `<p class="tiny">Commencée à ${hm(j.started_at)}${j.ended_at ? ` · terminée à ${hm(j.ended_at)}` : ''}</p>` : ''}</div>`;
 
   const lateCancel = start - now < 24 * 3600000 && start - Date.parse(j.paid_at) >= 2 * 3600000; // payée moins de 2 h avant : pas de carton
   const cancelBtn = now > end ? '' : `<button class="btn red" data-a="cancelJob" data-x="${j.id}" data-k="worker" data-late="${lateCancel ? 1 : ''}">Annuler la mission</button>`;
@@ -1270,6 +1274,28 @@ V.travail = async id => {
     <div id="ec" class="err"></div><button class="btn big-go" data-a="checkCode" data-x="${j.id}" ${blocked ? 'disabled' : ''}>■ Terminer la mission</button>
     ${(log || []).length ? `<table class="log"><tr><th>Heure</th><th>Résultat</th></tr>${log.map(l => `<tr><td>${hm(l.at)}</td><td>${l.ok ? (l.in_slot ? 'Bon' : 'Bon, hors créneau') : 'Faux'}</td></tr>`).join('')}</table>` : ''}</div>
     <button class="btn red" data-a="workerReport" data-x="${j.id}">Le demandeur refuse de donner le code</button>`;
+};
+
+// Versions et photos d'un litige, lues par les deux personnes et par l'équipe
+const versionsHtml = async (l, j) => (await Promise.all((l || []).map(async v => {
+  const urls = await Promise.all((v.photos || []).map(async p => (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl));
+  return `<div class="card"><b>${v.auteur === j.worker ? 'Intervenant' : 'Demandeur'}</b> <span class="tiny">· ${dt(v.at)}</span><p style="overflow-wrap:anywhere">${esc(v.texte)}</p>${urls.filter(Boolean).length ? `<div class="pics">${urls.filter(Boolean).map(u => `<figure><a href="${esc(u)}" target="_blank" rel="noopener"><div class="ill"><img src="${esc(u)}" alt="Photo du litige"></div></a></figure>`).join('')}</div>` : ''}</div>`;
+}))).join('');
+// Écran du litige : la règle, la date limite, la version de chacun
+V.litige = async id => {
+  const uid = S.session?.user.id, { data: j } = await sb.from('jobs').select('id, status, requester, worker, missions(title)').eq('id', id).maybeSingle();
+  if (!j || ![j.requester, j.worker].includes(uid)) return '<p>Mission introuvable.</p>';
+  const { data: d } = await sb.from('disputes').select('*, dispute_versions(*)').eq('job_id', j.id).order('id', { ascending: false }).limit(1).maybeSingle();
+  const back = `<a class="back" href="#suivi">← Suivi</a><h2>Litige : ${esc(j.missions.title)}</h2>`;
+  if (!d) return back + '<p>Aucun litige sur cette mission.</p>';
+  const vs = (d.dispute_versions || []).sort((a, b) => a.id - b.id), n = vs.filter(v => v.auteur === uid).length, ouvert = d.status === 'open' && j.status === 'disputed';
+  return `${back}${ouvert ? `<div class="ask"><b>L'argent est bloqué.</b> Donnez votre version avant le ${dt(d.limite_at)}.</div>` : `<div class="card"><b>${JST[j.status]}</b></div>`}
+  <div class="card"><h3>La règle</h3><p class="tiny">${REGLE_LITIGE}</p></div>
+  <div class="card"><b>Motif</b><p style="overflow-wrap:anywhere">${esc(d.reason)}</p></div>
+  ${await versionsHtml(vs, j)}
+  ${ouvert && n < 5 ? `<div class="step"><h3>${n ? 'Ajouter quelque chose' : 'Votre version'}</h3><label for="lv">Que s'est-il passé ?</label><textarea id="lv" maxlength="2000"></textarea>
+    <label for="lp">Photos <span class="hint">4 au plus, facultatif</span></label><input id="lp" type="file" accept="image/*" multiple><p class="tiny">L'autre personne verra votre texte et vos photos.</p><div id="el" class="err"></div>
+    <button class="btn" data-a="versionGo" data-x="${j.id}">Envoyer ma version</button></div>` : ouvert ? '<p class="tiny">Vous avez envoyé vos cinq messages. L\'équipe a tout reçu.</p>' : ''}`;
 };
 
 // Écran « mission en cours » du demandeur : intervenant, arrivée, code en grand, validation, signalement
@@ -1414,9 +1440,10 @@ V.admin = async () => {
       <p>À relancer : <b>${nm(j.req_p)}</b>${ph[j.requester] ? ` · <a href="tel:${esc(ph[j.requester])}">${esc(ph[j.requester])}</a>` : ''}</p></div>`);
   })();
   const [{ data: ds }, { data: addr }] = await Promise.all([
-    sb.from('disputes').select('*, jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz))').eq('status', 'open').order('created_at'),
+    sb.from('disputes').select('*, dispute_versions(*), jobs(*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz))').eq('status', 'open').order('created_at'),
     sb.from('profiles_private').select('id,last_name,address_doc_path').eq('address_status', 'pending').limit(30),
   ]);
+  const avis = ds?.length ? await rpc('litiges_avis').catch(() => ({})) : {};
   const cards = await Promise.all((ds || []).map(async d => {
     const j = d.jobs, signed = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
     const [b, a] = await Promise.all([signed(j.before_path), signed(j.after_path)]);
@@ -1427,6 +1454,8 @@ V.admin = async () => {
     <div class="row2"><button class="btn alt" data-a="ficheAdmin" data-x="${j.requester}">Fiche demandeur</button><button class="btn alt" data-a="ficheAdmin" data-x="${j.worker}">Fiche intervenant</button></div>
     <p class="tiny">Début : ${j.started_at ? dt(j.started_at) + gps(j.start_lat, j.start_lng) : 'jamais commencée'} · Fin : ${j.ended_at ? dt(j.ended_at) + gps(j.end_lat, j.end_lng) : '—'}</p>
     <p><b>Motif :</b> ${esc(d.reason)}</p>
+    ${avis[d.id] ? `<div class="ask"><b>${j.banque === 'ouverte' ? 'La banque n\'a pas encore répondu' : avis[d.id].issue === 'vous' ? '🔴 Vous seul pouvez décider' : `Sans réponse de vous le ${dt(d.limite_at)} : ${avis[d.id].issue === 'release' ? "l'intervenant sera payé" : 'le demandeur sera remboursé'}`}</b><p class="tiny">${esc(avis[d.id].raison)}</p></div>` : ''}
+    ${await versionsHtml((d.dispute_versions || []).sort((a, b) => a.id - b.id), j)}
     ${j.validation === 'photo' ? `<div class="pics"><figure><div class="ill">${b ? `<img src="${esc(b)}" alt="Avant">` : ''}</div><figcaption>Avant${j.before_at ? ' · ' + dt(j.before_at) : ' : aucune'}${gps(j.before_lat, j.before_lng)}</figcaption></figure>
       <figure><div class="ill">${a ? `<img src="${esc(a)}" alt="Après">` : ''}</div><figcaption>Après${j.after_at ? ' · ' + dt(j.after_at) : ' : aucune'}${gps(j.after_lat, j.after_lng)}</figcaption></figure></div>`
     : `<table class="log"><tr><th>Heure</th><th>Code</th><th>Créneau</th></tr>${(log || []).map(l => `<tr><td>${dt(l.at)}${gps(l.lat, l.lng)}</td><td>${l.ok ? '✓' : '✗'}</td><td>${l.in_slot ? 'Dedans' : 'Hors'}</td></tr>`).join('') || '<tr><td colspan="3">Aucun code saisi</td></tr>'}</table>`}
@@ -1443,7 +1472,7 @@ V.admin = async () => {
   return `<a class="back" href="#profil">← Profil</a><h2>Modération</h2>
   ${als.length ? `<h3 class="sec">⚠️ Alertes (${als.length})</h3>${als.map(a => `<div class="card"><p style="margin-top:0;overflow-wrap:anywhere">${esc(a.message)}</p><p class="tiny">${dt(a.at)}</p><button class="btn alt" data-a="alerteFermer" data-x="${a.id}">C'est réglé</button></div>`).join('')}` : ''}
   <h3 class="sec">Sans nouvelles depuis 24 h (${stale.length})</h3><p class="mut">Créneau passé, rien reçu de l'intervenant, pas de réponse du demandeur. L'argent reste bloqué : relancez le demandeur.</p>${stale.join('') || '<p class="mut">Personne à relancer.</p>'}
-  <h3 class="sec">Litiges (${cards.length})</h3><p class="mut">L'argent reste bloqué tant que vous n'avez pas décidé.</p>${cards.join('') || '<p class="mut">Aucun litige 🎉</p>'}
+  <h3 class="sec">Litiges (${cards.length})</h3><p class="mut">Après 14 jours sans réponse de vous, les preuves claires tranchent. Les cas douteux restent bloqués jusqu'à votre décision.</p>${cards.join('') || '<p class="mut">Aucun litige 🎉</p>'}
   <h3 class="sec">Communauté : signalements (${reps.length})</h3>${reps.map(r => `<div class="card"><b>${esc(r.who?.p || 'Membre')}</b> <span class="tiny">· ${{ chat: 'chat public', dm: 'message privé', membre: 'profil' }[r.kind]} · ${dt(r.at)} · ${r.total} signalement${r.total > 1 ? 's' : ''} en tout</span>
     ${r.excerpt ? `<p style="overflow-wrap:anywhere">« ${esc(r.excerpt)} »</p>` : ''}<p class="tiny">Motif : ${esc(r.reason)}</p>
     <div class="row2"><button class="btn alt" data-a="repClose" data-x="${r.id}" data-k="rien">Rien à faire</button><button class="btn alt" data-a="repClose" data-x="${r.id}" data-k="${r.kind === 'chat' ? 'supprimer' : 'suspendre'}">${r.kind === 'chat' ? 'Supprimer le message' : 'Suspendre 7 jours'}</button></div>
@@ -1942,7 +1971,28 @@ const A = {
   workerReport(x) { reportSheet(x, 'worker_report'); },
   async sendReport(x, e, k) {
     const reason = val('rr'); if (reason.length < 5) return err('er', 'Expliquez en quelques mots.');
-    await fn('job-action', { job_id: +x, action: k, reason }); sheet(''); toast("Signalement envoyé. L'argent reste bloqué jusqu'à la décision."); render();
+    await fn('job-action', { job_id: +x, action: k, reason }); sheet(''); toast("Signalement envoyé. Ajoutez vos photos si vous en avez.", 5000); location.hash = '#litige-' + x;
+  },
+  async versionGo(x, e, k, btn) {
+    const t = val('lv'), fs = [...($('#lp')?.files || [])];
+    if (t.length < 10) return err('el', "Expliquez ce qui s'est passé en une phrase au moins.");
+    if (fs.length > 4) return err('el', 'Quatre photos au plus à la fois.');
+    const photos = [];
+    for (const [i, f] of fs.entries()) {
+      toast(`Envoi de la photo ${i + 1} sur ${fs.length}…`, 10000);
+      let blob;
+      try {
+        const img = await createImageBitmap(f), k2 = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k2); c.height = Math.round(img.height * k2); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+      } catch { return err('el', 'Image illisible, essayez une autre photo.'); }
+      const path = `${x}/litige-${S.session.user.id}-${Date.now()}-${i}.jpg`, up = await sb.storage.from('proofs').upload(path, blob, { contentType: 'image/jpeg' });
+      if (up.error) return err('el', "L'envoi d'une photo a échoué, réessayez.");
+      photos.push(path);
+    }
+    const { error } = await sb.rpc('litige_version', { p_job: +x, p_texte: t, p_photos: photos });
+    if (error) return err('el', error.message);
+    toast("✓ Votre version est envoyée. L'autre personne et l'équipe la voient.", 5000); render();
   },
   async startJob(x) {
     toast('Localisation…', 4000);
@@ -2064,8 +2114,11 @@ const A = {
   addrKo(x) { sheet(`<h3>Refuser ce justificatif ?</h3><p>La personne est prévenue et doit en renvoyer un. Si elle avait des missions à venir comme intervenant, elles sont annulées et remboursées.</p><button class="btn red" data-a="addrKoGo" data-x="${esc(x)}">Oui, refuser</button>`); },
   async addrKoGo(x) { await rpc('review_address', { p_user: x, p_ok: false }); sheet(''); toast('Justificatif refusé.'); render(); },
 };
+// La règle des litiges, montrée avant, pendant et dans les conditions
+const LITIGE_COURT = 'En cas de litige : chacun a 14 jours pour donner sa version, puis l\'équipe ou les preuves tranchent. <a href="#aide">La règle complète</a>.';
+const REGLE_LITIGE = "En cas de litige, chacun a 14 jours pour donner sa version et ses photos. L'équipe Confia peut décider à tout moment. Sans décision au bout de 14 jours : si les preuves sont complètes et que le demandeur n'a rien signalé, l'intervenant est payé ; s'il n'y a aucune preuve et que l'intervenant n'a pas répondu, le demandeur est remboursé. Si les preuves sont douteuses ou se contredisent, rien n'est automatique : seule l'équipe décide.";
 function reportSheet(x, kind) {
-  sheet(`<h3>Signaler un problème</h3><p class="mut">L'argent reste bloqué. L'équipe Confia compare les preuves (photos, code, horaires, GPS) et tranche.</p>
+  sheet(`<h3>Signaler un problème</h3><p class="mut">L'argent reste bloqué. L'équipe Confia compare les preuves (photos, code, horaires, GPS) et tranche.</p><p class="tiny">${REGLE_LITIGE}</p>
   <label for="rr">Que s'est-il passé ?</label><textarea id="rr" maxlength="1000"></textarea><div id="er" class="err"></div>
   <button class="btn red" data-a="sendReport" data-x="${x}" data-k="${kind}">Envoyer le signalement</button>`);
 }

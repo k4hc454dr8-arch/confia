@@ -66,6 +66,13 @@ Deno.serve(suivi(VERSION, async (req) => {
     if (error) { console.error("preuves", error); rate = true; continue; }
     await admin.from("jobs").update({ before_path: null, after_path: null }).eq("id", j.id);
   }
+  const { data: vl, error: e6 } = await admin.from("dispute_versions").select("id, photos").neq("photos", "{}").lt("at", an(3)).limit(200);
+  if (e6) throw e6;
+  for (const v of vl ?? []) {
+    const { error } = await admin.storage.from("proofs").remove(v.photos);
+    if (error) { console.error("photos de litige", error); rate = true; continue; }
+    await admin.from("dispute_versions").update({ photos: [] }).eq("id", v.id);
+  }
   const { error: e5 } = await admin.from("jobs").update({ before_lat: null, before_lng: null, after_lat: null, after_lng: null, start_lat: null, start_lng: null, end_lat: null, end_lng: null })
     .lt("closed_at", an(3)).not("start_lat", "is", null);
   if (e5) throw e5;

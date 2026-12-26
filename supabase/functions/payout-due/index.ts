@@ -91,6 +91,17 @@ Deno.serve(suivi(VERSION, async (req) => {
       const attente = eur(b.pending), brut = eur(b.available);
       if (brut + attente <= 0) continue;
       const r = await retenue(db, (c) => stripe("", "GET", c), p.id), dispo = Math.max(0, Math.min(brut, brut + attente - r.total));
+      // Une somme contestée va se libérer : l'administrateur est prévenu au moins 2 semaines avant, puis une 2e fois 3 jours avant
+      const jourFr = (t: number) => new Date(t * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
+      for (const x of body.dry ? [] : r.retenues) {
+        const quoi = `Mission ${x.job} : ${(x.somme / 100).toFixed(2).replace(".", ",")} € contestés à la banque${x.perdue ? " (contestation PERDUE)" : ""} sont encore retenus chez l'intervenant.`;
+        const dire = async (genre: string, m: string) => { const { error } = await db.rpc("alerter", { p_genre: genre, p_ref: String(x.job), p_message: m }); if (error) throw error; };
+        if (!x.prevenu && x.libre <= now + 20 * JOUR) {
+          await db.rpc("alerte_finie", { p_genre: "liberation_proche", p_ref: String(x.job) }); // une ancienne alerte encore ouverte empêcherait la nouvelle
+          await dire("liberation_proche", `URGENT : ${quoi} Cette somme pourra partir vers sa banque le ${jourFr(x.libre)}. Si elle doit revenir à Confia, annulez le transfert dans Stripe avant cette date.`);
+          const { error: e4 } = await db.from("jobs").update({ banque_prevenu_at: new Date().toISOString() }).eq("id", x.job); if (e4) throw e4;
+        } else if (x.prevenu && x.libre - now <= 3 * JOUR) await dire("liberation_3_jours", `URGENT, DERNIER RAPPEL : ${quoi} Elle pourra partir le ${jourFr(x.libre)}.`);
+      }
       const { debut: premier, dernier } = await depuis(p.stripe_account_id!);
       // Somme libérée après une contestation et jamais virée depuis : elle attend depuis son versement, même si d'autres virements sont partis
       const attendent = [...(premier ? [premier] : []), ...r.liberees.filter((l) => l.libre > dernier).map((l) => l.verse)];
@@ -105,7 +116,7 @@ Deno.serve(suivi(VERSION, async (req) => {
         if (e3) throw e3;
         if (recente) { out.push({ id: p.id, action: "retenu", raison: "mission_recente" }); continue; }
       }
-      if (ferme && r.total) await db.rpc("alerter", { p_genre: "compte_ferme_bloque", p_ref: p.id, p_message: `Compte fermé : ${(r.total / 100).toFixed(2).replace(".", ",")} € contestés à la banque sont retenus. Si cet argent doit revenir à Confia, reprenez-le dans Stripe : il part tout seul 75 jours après son versement.` });
+      if (ferme && r.total) await db.rpc("alerter", { p_genre: "compte_ferme_bloque", p_ref: p.id, p_message: `Compte fermé : ${(r.total / 100).toFixed(2).replace(".", ",")} € contestés à la banque sont retenus. Si cet argent doit revenir à Confia, reprenez-le dans Stripe. Vous serez prévenu 2 semaines avant qu'il puisse partir.` });
       else await db.rpc("alerte_finie", { p_genre: "compte_ferme_bloque", p_ref: p.id });
 
       // un seul message par semaine et par personne

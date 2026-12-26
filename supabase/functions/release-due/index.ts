@@ -38,6 +38,17 @@ Deno.serve(suivi(VERSION, async (req) => {
     .not("position_flag", "is", null).lt("ended_at", new Date(Date.now() - 48 * 3600_000).toISOString()).limit(50);
   for (const j of doubtful ?? []) await openDispute(j.id, `À vérifier : ${j.position_flag}. Pas de réponse du demandeur sous 48 h.`, null).catch((e) => console.error(j.id, e));
 
+  // Litige sans réponse de l'équipe après le délai (14 jours) : décision automatique seulement si les preuves sont claires et que chacun a été prévenu la veille
+  for (const d of sur(await admin.from("disputes").select("id, job_id, jobs(missions(title))").eq("status", "open").lt("limite_at", maintenant).not("veille_at", "is", null).limit(50)) as any[]) {
+    try {
+      const issue = sur(await admin.rpc("litige_auto", { p_dispute: d.id })) as Decision | null;
+      if (!issue) continue; // douteux : l'administrateur, lui seul (alertes fortes par la veille)
+      await reglerMission(d.job_id, issue, ["disputed"]);
+      const n: any = sur(await admin.from("disputes").select("note").eq("id", d.id).single());
+      await alerter("litige_auto", d.id, `Litige « ${d.jobs?.missions?.title ?? d.job_id} » : ${issue === "release" ? "l'intervenant a été payé" : "le demandeur a été remboursé"}. ${n.note}`);
+    } catch (e) { await alerter("decision_inachevee", d.job_id, `Litige ${d.id} : la décision automatique n'a pas pu se terminer. Nouvel essai toutes les 15 minutes. (${String((e as any)?.message ?? e).slice(0, 200)})`); }
+  }
+
   // Annulations dont l'argent n'est pas encore rendu (panne de Stripe) : on réessaie
   for (const j of sur(await admin.from("jobs").select("*").eq("status", "cancelled").not("paid_at", "is", null).is("refund_id", null).limit(50)) ?? []) await reglerAnnulation(j);
   for (const j of sur(await admin.from("jobs").select("*").eq("status", "cancelled").gt("cancel_fee_cents", 0).not("refund_id", "is", null).is("transfer_id", null).limit(50)) ?? []) await reglerAnnulation(j);

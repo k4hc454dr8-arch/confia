@@ -111,6 +111,62 @@ t("C7. L'administrateur est prévenu à l'ouverture du litige, puis une fois par
   egal((await B.appel("admin-decide", { dispute_id: z.id, decision: "refund" }, a)).status, 200); await sql`select veille()`; egal((await B.alertes("litige_attente")).length, 0);
 });
 
+// ───────── La règle des 14 jours ─────────
+const avis = async (z: number) => (await sql`select litige_avis(${z}) a`)[0].a as any;
+const litige = async (o: { duree?: number; ou?: Record<string, number>; plainte?: boolean } = {}) => { // photos envoyées, sans code
+  const x = await pretes(o.duree, o.ou); await act(x.j, x.w, "submit"); if (o.plainte) await act(x.j, x.d, "report", { reason: "Travail pas fait" }); else { await sql`update jobs set started_at = started_at - interval '49 hours' where id = ${x.j}`; await plusTard(x.j, 49); }
+  const [d] = await sql`select * from disputes where job_id = ${x.j}`; return { ...x, z: Number(d.id), dl: d };
+};
+const commence = async () => { const { d, w, j, m } = await B.payee({ debut: -1.5, fin: 0.5, cat: "cours" }); return { d, w, j, m }; };
+const jours = async (z: number, n: number) => { await sql`update disputes set limite_at = now() + ${14 - n + " days"}::interval where id = ${z}`; await sql`select veille()`; await B.appel("release-due", {}); }; // on est au jour n
+const fin = async (z: number) => { await jours(z, 13.5); await sql`update disputes set veille_at = veille_at - interval '21 hours' where id = ${z}`; await jours(z, 14.01); };
+const pings = async (type: string, z: number) => (await sql`select 1 from net.appels where body->>'type' = ${type} and body->>'id' = ${String(z)}`).length;
+const version = (u: string, j: number, texte = "Voici ce qui s'est passé.", photos: string[] = []) => B.rpc(u, "litige_version", { p_job: j, p_texte: texte, p_photos: photos });
+t("D1. Preuves complètes, demandeur silencieux : rappels, puis l'intervenant est payé au 14e jour, pas avant", async () => {
+  const x = await litige(); egal((await avis(x.z)).issue, "release"); assert(Math.abs(Date.parse(x.dl.limite_at) - Date.now() - 14 * 864e5) < 6e5);
+  await jours(x.z, 6); egal(await pings("litige_rappel", x.z), 0); await jours(x.z, 7.5); egal([await pings("litige_rappel", x.z), await pings("litige_veille", x.z)], [1, 0]); await jours(x.z, 13.5); egal(await pings("litige_veille", x.z), 1); egal(verse(), []);
+  await jours(x.z, 14.01); egal(verse(), []); // prévenus il y a moins de 20 h : on attend
+  await fin(x.z); egal((await B.job(x.j)).status, "released"); egal([verse(), rend()], [[4250], []]); const [d] = await sql`select * from disputes where id = ${x.z}`; egal([d.auto, d.status, d.decided_by], [true, "pay_worker", null]); assertMatch(d.note, /automatique/); egal((await B.alertes("litige_auto")).length, 1);
+  await B.appel("release-due", {}); egal(verse(), [4250]);
+});
+t("D2. Aucune preuve, demandeur mécontent, intervenant muet : remboursé au 14e jour", async () => {
+  const x = await commence(); egal((await act(x.j, x.w, "start", loin)).status, 200); egal((await act(x.j, x.d, "report", { reason: "Il est reparti" })).status, 200); const [d] = await sql`select id from disputes where job_id = ${x.j}`;
+  egal((await avis(d.id)).issue, "refund"); await fin(Number(d.id)); egal((await B.job(x.j)).status, "refunded"); egal([verse(), rend()], [[], [5000]]);
+});
+t("D3. Preuves contre parole : rien d'automatique, alerte forte chaque jour, puis matin et soir", async () => {
+  const x = await litige({ plainte: true }); egal((await avis(x.z)).issue, "vous"); assertMatch((await avis(x.z)).raison, /dit le contraire/); await sql`delete from alertes where genre = 'litige_urgent'`;
+  await jours(x.z, 3); egal((await B.alertes("litige_urgent")).length, 0); await jours(x.z, 8); const [a] = await B.alertes("litige_urgent"); assertMatch(a.message, /^URGENT.*vous seul/);
+  await sql`delete from alertes where genre = 'litige_urgent'`; await fin(x.z); await sql`delete from alertes where genre = 'litige_urgent'`; await jours(x.z, 60); egal((await B.job(x.j)).status, "disputed"); egal([verse(), rend()], [[], []]); egal((await B.alertes("litige_urgent")).length, 1); assertMatch((await B.alertes("litige_urgent"))[0].message, /délai est dépassé/);
+  const a2 = await B.membre({ admin: true }); egal((await B.appel("admin-decide", { dispute_id: x.z, decision: "split" }, a2)).status, 200); await sql`select veille()`; egal((await B.alertes("litige_urgent")).length, 0);
+});
+t("D4. Au moindre doute, c'est l'administrateur", async () => {
+  egal((await avis((await litige({ ou: loin })).z)).issue, "vous"); egal((await avis((await litige({ ou: {} as any })).z)).issue, "vous"); egal((await avis((await litige({ duree: 3 })).z)).issue, "vous");
+  const x = await litige(); await sql`update jobs set after_path = null where id = ${x.j}`; assertMatch((await avis(x.z)).raison, /manque une photo/); await sql`update jobs set after_path = 'x' where id = ${x.j}`; egal((await avis(x.z)).issue, "release");
+  await sql`delete from mission_private where mission_id = ${x.m}`; egal((await avis(x.z)).issue, "vous");
+  const y = await litige(); await sql`insert into code_attempts(job_id, code_entered, ok, in_slot) select ${y.j}, '0000', false, true from generate_series(1,3)`; egal((await avis(y.z)).issue, "vous");
+  const b = await litige(); await sql`update jobs set banque = 'ouverte' where id = ${b.j}`; await fin(b.z); egal((await B.job(b.j)).status, "disputed"); egal(verse(), []);
+  const c = await commence(); await act(c.j, c.w, "start", ici); egal((await act(c.j, c.w, "worker_report", { reason: "Il refuse le code" })).status, 200); const [d] = await sql`select id from disputes where job_id = ${c.j}`; egal((await avis(d.id)).issue, "vous");
+});
+t("D5. Chacun donne sa version et ses photos ; un étranger ne voit rien et n'écrit rien", async () => {
+  const x = await litige(), z = await B.membre(), p = `${x.j}/litige-${x.d}-1.jpg`; await sql`insert into storage.objects(bucket_id, name) values ('proofs', ${p}), ('proofs', ${`${x.j}/litige-${x.w}-1.jpg`})`;
+  egal((await version(x.d, x.j, "La cuisine n'est pas faite.", [p])).ok, true); egal((await avis(x.z)).issue, "vous"); egal((await version(x.w, x.j)).ok, true);
+  for (const u of [x.d, x.w]) egal((await B.api(u, "GET", `dispute_versions?dispute_id=eq.${x.z}`)).d.length, 2); egal((await B.api(z, "GET", `dispute_versions?dispute_id=eq.${x.z}`)).d.length, 0);
+  egal((await version(z, x.j)).ok, false); egal((await version(x.w, x.j, "Voici une photo volée.", [p])).ok, false); egal((await version(x.w, x.j, "Photo jamais envoyée.", [`${x.j}/litige-${x.w}-9.jpg`])).ok, false); egal((await version(x.w, x.j, "non")).ok, false);
+  egal((await B.api(x.d, "POST", "dispute_versions", { dispute_id: x.z, auteur: x.w, texte: "Faux message de l'autre" })).ok, false); egal((await B.api(x.d, "DELETE", `dispute_versions?dispute_id=eq.${x.z}`)).ok, false); egal((await B.api(x.d, "PATCH", `disputes?id=eq.${x.z}`, { limite_at: "2020-01-01" })).ok, false);
+  for (const f of ["litige_avis", "litige_auto"]) egal((await B.rpc(x.w, f, { p_dispute: x.z })).ok, false); egal((await B.rpc(x.w, "litiges_avis", {})).ok, false);
+  for (let i = 0; i < 6; i++) await version(x.w, x.j); egal((await sql`select 1 from dispute_versions where auteur = ${x.w}`).length, 5); const [v] = await sql`select id from dispute_versions where auteur = ${x.d}`; egal(await pings("litige_version", Number(v.id)), 1);
+  const a = await B.membre({ admin: true }); await B.appel("admin-decide", { dispute_id: x.z, decision: "refund" }, a); egal((await version(x.d, x.j)).ok, false);
+});
+t("D6. Une version envoyée au dernier moment bloque la décision automatique ; envois simultanés : une seule issue", async () => {
+  const x = await litige(); await jours(x.z, 13.5); await sql`update disputes set veille_at = veille_at - interval '21 hours' where id = ${x.z}`; await version(x.d, x.j, "Rien n'a été nettoyé."); await jours(x.z, 14.01); egal((await B.job(x.j)).status, "disputed"); egal(verse(), []);
+  const y = await litige(); await jours(y.z, 13.5); await sql`update disputes set veille_at = veille_at - interval '21 hours', limite_at = now() - interval '1 minute' where id = ${y.z}`; S.lenteur = 60;
+  const a = await B.membre({ admin: true }); const [, , r] = await Promise.all([B.appel("release-due", {}), B.appel("release-due", {}), B.appel("admin-decide", { dispute_id: y.z, decision: "refund" }, a)]); S.lenteur = 0; egal(verse().length + rend().length, 1, String(r.status));
+});
+t("D7. Panne de Stripe au 14e jour : la même décision se termine plus tard, une seule fois", async () => {
+  const x = await litige(); await jours(x.z, 13.5); await sql`update disputes set veille_at = veille_at - interval '21 hours' where id = ${x.z}`; S.panne = /POST transfers/; await jours(x.z, 14.01); egal(verse(), []); S.panne = null;
+  await sql`update jobs set decision_at = now() - interval '10 minutes' where id = ${x.j}`; await B.appel("release-due", {}); await B.appel("release-due", {}); egal(verse(), [4250]); egal((await B.job(x.j)).status, "released");
+});
+
 // ───────── L'argent oublié dans le porte-monnaie ─────────
 const jour = (n: number) => Math.floor(Date.now() / 1000) - n * 86400;
 const riche = async (ages: [number, number?][], solde = 4000) => { const w = await B.membre(), c = "acct_" + w.slice(0, 8); S.soldes.set(c, solde); S.mouvements.set(c, ages.map(([a, d], i) => ({ id: "x" + i, type: "payment", amount: 4000, created: jour(a), available_on: jour(d ?? a) }))); return { w, c }; };
@@ -146,10 +202,18 @@ t("V6. Paiement contesté : seule la somme contestée est retenue, le reste se v
   egal(await x.retirer(), 2000); S.soldes.set(x.c, 4250); S.payouts.set(x.c, [{ id: "p", status: "paid", created: jour(0) - 60 }]); egal(await x.retirer(), 409); egal(await passe(x.c), []);
   await x.banque("closed", "won"); egal(await passe(x.c), [4250]); egal(await x.retirer(), 4250); // la somme libérée n'est pas oubliée par le virement automatique
 });
-t("V6b. Contestation perdue : retenue le temps de la reprendre ; reprise dans Stripe : le reste est libre ; 75 jours au plus", async () => {
+t("V6b. Contestation perdue : retenue le temps de la reprendre ; reprise dans Stripe : le reste est libre ", async () => {
   const x = await conteste(); await x.banque("created", "needs_response"); await x.banque("closed", "lost"); egal(await x.retirer(), 2000); egal(await passe(x.c), [2000]);
   x.tr.amount_reversed = 4250; S.soldes.set(x.c, 2000); egal(await x.retirer(), 2000);
-  const y = await conteste([76, 30]); await y.banque("created", "needs_response"); egal(await y.retirer(), 6250);
+});
+t("V6d. Contestation : l'argent ne se libère jamais sans une alerte forte au moins 2 semaines avant", async () => {
+  const x = await conteste([54, 5]), al = async (g: string) => (await B.alertes(g)).filter((a: any) => a.ref === String(x.j)); await x.banque("created", "needs_response"); await passe(x.c); egal((await al("liberation_proche")).length, 0);
+  const age = (n: number) => sql`update jobs set closed_at = now() - ${n + " days"}::interval where id = ${x.j}`;
+  await age(56); await passe(x.c); const [a] = await al("liberation_proche"); assertMatch(a.message, /^URGENT.*42,50 €/); egal((await B.job(x.j)).banque_prevenu_at !== null, true);
+  // perdue ensuite : on prévient de nouveau, et le délai de 2 semaines repart, même très tard
+  await x.banque("closed", "lost"); egal((await B.job(x.j)).banque_prevenu_at, null); await age(200); S.soldes.set(x.c, 6250); egal(await x.retirer(), 2000); await passe(x.c); const [b] = await al("liberation_proche"); assert(b.id !== a.id); assertMatch(b.message, /PERDUE/); egal(await x.retirer(), 2000);
+  await sql`update jobs set banque_prevenu_at = now() - interval '11 days 1 hour' where id = ${x.j}`; await passe(x.c); egal((await al("liberation_3_jours")).length, 1); egal(await x.retirer(), 2000);
+  await sql`update jobs set banque_prevenu_at = now() - interval '14 days 1 minute' where id = ${x.j}`; egal(await x.retirer(), 6250);
 });
 t("V6c. Compte fermé : la somme contestée reste, le reste part, l'administrateur est prévenu. Stripe muet : rien ne part", async () => {
   const x = await conteste(); await x.banque("created", "needs_response"); await sql`update profiles set closed_at = now() where id = ${x.w}`;

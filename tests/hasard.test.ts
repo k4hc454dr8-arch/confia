@@ -24,12 +24,14 @@ Deno.test({ name: `Missions jouées au hasard (graine ${graine})`, sanitizeOps: 
     code: async (x) => act(x, x.w, "code", { code: un([(await sql`select code from job_secrets where job_id = ${x.j}`)[0].code, "0000"]) }),
     valider: (x) => act(x, x.d, "confirm"), signaler: (x) => act(x, x.d, "report", { reason: "problème au hasard" }), travaille: (x) => act(x, x.w, "worker_report", { reason: "j'ai travaillé" }),
     trancher: async (x) => { const [z] = await sql`select id from disputes where job_id = ${x.j} order by id desc limit 1`; if (z) await B.appel("admin-decide", { dispute_id: z.id, decision: un(["pay_worker", "refund", "split"]) }, a); },
+    version: (x) => B.rpc(un([x.w, x.d]), "litige_version", { p_job: x.j, p_texte: "Ma version au hasard.", p_photos: [] }),
+    quinzaine: async (x) => { await sql`update disputes set limite_at = limite_at - interval '7 days', veille_at = veille_at - interval '7 days' where job_id = ${x.j} and status = 'open'`; await sql`select veille()`; },
     robot: () => B.appel("release-due", {}), temps: async (x) => { x.h -= un([.5, 1, 1, 2, 80]); await B.creneau(x.m, x.h, x.h + 2); await sql`update jobs set review_deadline = review_deadline - interval '7 hours', absence_signalee_at = absence_signalee_at - interval '3 hours', decision_at = decision_at - interval '10 minutes' where id = ${x.j}`; },
     exclure: async (x) => { if (hasard() < .15) await B.rpc(a, "compte_exclure", { p_user: un([x.w, x.d]), p_motif: "exclu au hasard" }); }, justificatif: async (x) => { if (hasard() < .15) await B.rpc(a, "review_address", { p_user: x.w, p_ok: false }); },
     adresse: (x) => B.rpc(x.d, "corriger_adresse", { p_mission: x.m, p_address: "3 rue Neuve", p_lat: 45.761, p_lng: 4.851 }),
   };
   // les gestes d'une vraie mission reviennent plus souvent que les annulations
-  const poids: Record<string, number> = { annulerD: .3, annulerI: .3, absent: .5, robot: .6, temps: .7, exclure: .5, justificatif: .3, signaler: .5, travaille: .5, avant: 3, commencer: 3, apres: 3, terminer: 3, code: 2, valider: 1.5, trancher: 2 };
+  const poids: Record<string, number> = { annulerD: .3, annulerI: .3, absent: .5, robot: .6, temps: .7, exclure: .5, justificatif: .3, signaler: .5, travaille: .5, avant: 3, commencer: 3, apres: 3, terminer: 3, code: 2, valider: 1.5, trancher: .8, version: .6, quinzaine: 3 };
   const noms = Object.keys(gestes).flatMap((n) => Array(Math.round((poids[n] ?? 1) * 10)).fill(n)), fait = new Map<number, string[]>();
   for (let tour = 0; tour < N * 16; tour++) {
     const x = un(l), n = tour < N ? "payer" : un(noms), y = un(noms), ensemble = hasard() < .3; S.panne = hasard() < .08 ? un([/transfers/, /refunds/]) : null; S.lenteur = ensemble ? 3 : 0;

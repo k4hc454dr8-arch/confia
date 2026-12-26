@@ -51,9 +51,9 @@ async function push(uid: string, title: string, body: string, hash: string, tag 
 }
 
 // Prévient une personne : notification sur le téléphone, sinon email (sauf « discret » : notification seulement)
-async function send(uid: string, subject: string, lines: string[], button = "Ouvrir Confia", hash = "suivi", o: { quiet?: boolean; tag?: string } = {}) {
+async function send(uid: string, subject: string, lines: string[], button = "Ouvrir Confia", hash = "suivi", o: { quiet?: boolean; tag?: string; fort?: boolean } = {}) {
   const plain = (lines[0] ?? "").replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  if (await push(uid, subject, plain, hash, o.tag) || o.quiet) return;
+  if ((await push(uid, subject, plain, hash, o.tag) || o.quiet) && !o.fort) return; // « fort » : la notification ET l'email
   const to = await emailOf(uid);
   if (!to) return;
   const name = await firstName(uid);
@@ -71,6 +71,9 @@ async function send(uid: string, subject: string, lines: string[], button = "Ouv
   if (!r.ok) console.error("resend", r.status, await r.text());
 }
 
+// La règle des litiges, la même partout
+const jourLitige = (d: any) => new Date(d.limite_at).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
+const REGLE_LITIGE = (jour: string) => `L'équipe Confia peut décider à tout moment. Sans décision le ${jour}, les preuves tranchent : preuves complètes et aucun problème signalé, l'intervenant est payé ; aucune preuve et aucune réponse de l'intervenant, le demandeur est remboursé. Si les preuves sont douteuses ou se contredisent, seule l'équipe décide.`;
 async function admins() {
   const { data } = await admin.from("profiles").select("id").eq("is_admin", true);
   return (data ?? []).map((a) => a.id as string);
@@ -121,8 +124,9 @@ Deno.serve(suivi(VERSION, async (req) => {
     }
     // Quelque chose a échoué côté serveur : l'administrateur est prévenu tout de suite
     if (ev.type === "alerte") {
-      const { data: al } = await admin.from("alertes").select("message").eq("id", ev.id).single();
-      if (al) for (const a of await admins()) await send(a, "Alerte Confia", [esc(al.message)], "Ouvrir la modération", "admin");
+      const { data: al } = await admin.from("alertes").select("message, genre").eq("id", ev.id).single();
+      const fort = ["litige_urgent", "liberation_proche", "liberation_3_jours"].includes(al?.genre);
+      if (al) for (const a of await admins()) await send(a, fort ? "🔴 URGENT : votre décision est attendue" : "Alerte Confia", [esc(al.message)], "Ouvrir la modération", "admin", { fort });
     }
     // Créneau terminé sans « Commencer »
     if (ev.type === "absence_alerte") {
@@ -256,11 +260,40 @@ Deno.serve(suivi(VERSION, async (req) => {
         const t = esc(d.jobs.missions.title);
         for (const u of [d.jobs.requester, d.jobs.worker]) {
           await send(u, `Un problème a été signalé sur « ${d.jobs.missions.title} »`, [
-            `Un litige est ouvert sur la mission « ${t} ». <b>L'argent reste bloqué</b> le temps que l'équipe Confia examine les preuves (photos, code, horaires, GPS).`,
-            "Vous serez prévenu dès qu'une décision sera prise.",
-          ]);
+            `Un litige est ouvert sur la mission « ${t} ». <b>L'argent reste bloqué. Donnez votre version et vos photos avant le ${jourLitige(d)}.</b>`,
+            REGLE_LITIGE(jourLitige(d)),
+          ], "Donner ma version", `litige-${d.job_id}`);
         }
         for (const a of await admins()) await send(a, `Litige à trancher : « ${d.jobs.missions.title} »`, [`Motif : ${esc(d.reason)}`], "Ouvrir la modération", "admin");
+      }
+    }
+
+    // Litige : nouvelle version d'une des deux personnes, rappel à mi-délai, dernier jour
+    if (ev.type === "litige_version") {
+      const { data: v } = await admin.from("dispute_versions").select("auteur, dispute_id, disputes(job_id, limite_at, jobs(requester, worker, missions(title)))").eq("id", ev.id).single();
+      const d: any = v?.disputes;
+      if (d) {
+        await send(v!.auteur === d.jobs.worker ? d.jobs.requester : d.jobs.worker, `Litige : l'autre personne a donné sa version`, [`Une version a été ajoutée pour « ${esc(d.jobs.missions.title)} ». Vous pouvez la lire et donner la vôtre avant le ${jourLitige(d)}.`], "Lire et répondre", `litige-${d.job_id}`);
+        for (const a of await admins()) await send(a, "Litige : nouvelle version reçue", [`« ${esc(d.jobs.missions.title)} »`], "Ouvrir la modération", "admin", { quiet: true });
+      }
+    }
+    if (ev.type === "litige_rappel" || ev.type === "litige_veille") {
+      const { data: d } = await admin.from("disputes").select("*, dispute_versions(auteur), jobs(requester, worker, price_cents, banque, missions(title))").eq("id", ev.id).single();
+      if (d?.status === "open") {
+        const t = esc(d.jobs.missions.title), veille = ev.type === "litige_veille";
+        for (const u of [d.jobs.requester, d.jobs.worker]) {
+          const dit = d.opened_by === u || d.dispute_versions.some((v: any) => v.auteur === u);
+          if (!veille && dit) continue;
+          await send(u, veille ? "Litige : dernier jour pour donner votre version" : "Litige : nous attendons votre version", [
+            `Litige sur « ${t} » : ${dit ? "vous pouvez encore compléter votre version" : "<b>vous n'avez pas encore donné votre version</b>"}, avant le ${jourLitige(d)}.`, REGLE_LITIGE(jourLitige(d)),
+          ], "Donner ma version", `litige-${d.job_id}`, { fort: veille });
+        }
+        if (veille && d.jobs.banque !== "ouverte") {
+          const { data: v } = await admin.rpc("litige_avis", { p_dispute: d.id });
+          for (const a of await admins()) await send(a, `Litige : dernier jour pour décider (${eur(d.jobs.price_cents)})`, [
+            `« ${t} » : sans réponse de votre part demain, ${v?.issue === "release" ? "<b>l'intervenant sera payé</b>" : v?.issue === "refund" ? "<b>le demandeur sera remboursé</b>" : "<b>rien ne se passera : vous seul pouvez décider</b>"} (${esc(v?.raison)}).`,
+          ], "Ouvrir la modération", "admin", { fort: true });
+        }
       }
     }
 
@@ -299,7 +332,9 @@ Deno.serve(suivi(VERSION, async (req) => {
             `La mission « ${t} » est validée. <b>${net}</b> ont été ajoutés à votre porte-monnaie Confia.`,
             "Ouvrez votre porte-monnaie pour les envoyer sur votre compte bancaire. Pensez aussi à noter le demandeur dans l'appli.",
           ], "Ouvrir mon porte-monnaie", "argent");
-          await send(j.requester, "Mission validée ✓", [`« ${t} » est terminée et payée. Pensez à noter l'intervenant.`], "Noter", "suivi", { quiet: true });
+          const { data: lit } = await admin.from("disputes").select("id").eq("job_id", ev.id).eq("status", "pay_worker").maybeSingle();
+          if (lit) await send(j.requester, `Décision sur le litige : « ${j.missions.title} »`, ["Après examen des preuves, <b>l'intervenant a été payé</b>. Pas d'accord ? Écrivez à l'équipe dans Mon Confia."], "Écrire à l'équipe", "mon");
+          else await send(j.requester, "Mission validée ✓", [`« ${t} » est terminée et payée. Pensez à noter l'intervenant.`], "Noter", "suivi", { quiet: true });
           break;
         case "refunded": case "split":
           for (const u of [j.requester, j.worker]) await send(u, `Décision sur le litige : « ${j.missions.title} »`, [
