@@ -1285,7 +1285,7 @@ V.encours = async id => {
   const step = (on, t, sub) => `<div class="tl ${on ? 'on' : ''}"><span></span><div><b>${t}</b>${sub ? `<span class="tiny">${sub}</span>` : ''}</div></div>`;
   let body = '';
   if (j.status === 'paid') {
-    body = `<div class="step"><h3>Votre code de fin de mission</h3><p class="tiny">À la fin, <b>jamais avant</b>, et si tout s'est bien passé, donnez ce code à ${nm(w)}. Il le saisit dans son appli, au plus tard 2 h après la fin du créneau. Vous n'êtes pas sur place ? Donnez-le par message quand c'est fini.</p><div class="code big-code">${esc(sec?.code || '····')}</div></div>`
+    body = `<div class="step"><h3>Votre code de fin de mission</h3><p class="tiny">À la fin, <b>jamais avant</b>, et si tout s'est bien passé, donnez ce code à ${nm(w)}. Il le saisit dans son appli, au plus tard 2 h après la fin du créneau.${j.validation === 'photo' ? " Pas sur place ? Vous recevrez les photos ici et pourrez valider d'un bouton." : ' Pas sur place ? Vous pourrez confirmer ici une fois le créneau terminé.'}</p><div class="code big-code">${esc(sec?.code || '····')}</div></div>`
       + (j.validation === 'photo' ? `<div class="step"><h3>Photos</h3><p class="tiny">${nm(w)} prendra aussi une photo avant et une photo après dans l'appli. Vous les verrez ici avant de valider.</p></div>` : '');
     if (over(j)) body += `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>`;
     else if (peutSignaler(j)) body += `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`;
@@ -1966,7 +1966,7 @@ const A = {
     await A.finPics(x, { code });
   },
   sansCode(x) {
-    sheet(`<h3>Terminer sans le code ?</h3><p class="mut">Vos photos partent quand même au demandeur, mais <b>rien n'est payé tout seul</b> : il doit valider lui-même. S'il ne répond pas sous 48 h, l'équipe Confia regarde les preuves et décide. Demandez-lui d'abord le code par message.</p>
+    sheet(`<h3>Terminer sans le code ?</h3><p class="mut">Vos photos partent quand même au demandeur, mais <b>rien n'est payé tout seul</b> : il doit valider lui-même. S'il ne répond pas sous 48 h, l'équipe Confia regarde les preuves et décide. S'il est là, demandez-lui d'abord le code.</p>
       <button class="btn" data-a="sansCodeGo" data-x="${x}">Envoyer sans le code</button>`);
   },
   async sansCodeGo(x) { sheet(''); await A.finPics(x, {}); },
