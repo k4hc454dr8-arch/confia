@@ -17,3 +17,7 @@ Avant l'argent réel : donner à la clé Stripe le droit de lire le nom et la da
 | Travailler | seulement après accord sur le justificatif de domicile | `can_work` |
 | Nouvelle photo de profil | visible après accord | `verrou_profil` |
 | Nom, date de naissance, téléphone | modifiables par l'administrateur seulement | `admin_corriger` |
+
+## Deuxième audit (26/12/2026)
+Mauvaise foi, sécurité des personnes et abus. Chaque erreur corrigée a son test dans `tests/abus.test.ts` ; `tests/hasard.test.ts` joue des missions au hasard et vérifie chaque centime.
+Migrations : `20261226000200_corrections_audit2.sql` puis, une fois le site en ligne, `20261226000300_profils_prives.sql`.
