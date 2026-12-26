@@ -297,3 +297,20 @@ t("36. Un membre ne peut appeler aucune des fonctions réservées au serveur", a
   for (const x of ["decisions_admin", "photos_a_controler", "taches", "signups", "closed_identities"]) egal((await B.api(u, "GET", x)).ok, false, x);
   for (const [tb, ch] of [["jobs", { status: "released" }], ["profiles", { excluded: false }], ["profiles_private", { paiement_bloque: false }], ["mission_private", { address: "ailleurs" }], ["disputes", { status: "refund" }]] as [string, unknown][]) { const r = await B.api(u, "PATCH", `${tb}?${tb === "mission_private" ? `mission_id=eq.${m}` : `id=eq.${tb.startsWith("prof") ? u : j}`}&select=*`, ch); assert(!r.ok || !r.d.length, tb); }
 });
+
+// ───────── Troisième passe : identité ─────────
+const piece = (u: string, i: string, nom: string) => S.identites.set(i, { id: i, status: "verified", livemode: true, metadata: { user_id: u }, verified_outputs: { first_name: "Zoé", last_name: nom + S.n, dob: { day: 1, month: 1, year: 1985 } } });
+const ident = async (u: string) => (await sql`select first_name, last_name, identity_hash from profiles join profiles_private using (id) where id = ${u}`)[0];
+t("37a. Un compte vérifié ou exclu ne peut pas prendre l'identité d'un ami", async () => {
+  for (const exclu of [false, true]) {
+    const u = await B.membre(); await sql`update profiles_private set identity_hash = ${"origine" + u} where id = ${u}`; await sql`update profiles set excluded = ${exclu} where id = ${u}`; const avant = { ...(await ident(u)) };
+    egal((await B.appel("identity-start", {}, u)).status, exclu ? 403 : 409); egal((await B.appel("identity-start", { check: true }, u)).status, exclu ? 403 : 200);
+    // une vieille page de contrôle restée ouverte chez Stripe, terminée plus tard par l'ami
+    piece(u, "vs_ami" + S.n, "Complice"); await B.webhook("identity.verification_session.verified", { id: "vs_ami" + (S.n - 1) }); await B.webhook("identity.verification_session.verified", { id: [...S.identites.keys()].pop() }); egal({ ...(await ident(u)) }, avant);
+  }
+});
+t("37b. La première vérification marche toujours, et la fermeture libère ou bloque comme avant", async () => {
+  const u = await B.membre({ verifie: false }); egal((await B.appel("identity-start", {}, u)).status, 200); const [{ identity_session_id: i }] = await sql`select identity_session_id from profiles_private where id = ${u}`;
+  piece(u, i, "Vraie"); egal((await B.appel("identity-start", { check: true }, u)).d.status, "verified"); const h = (await ident(u)).identity_hash; egal(typeof h, "string"); await sql`update profiles set excluded = true where id = ${u}`;
+  await sql`select close_account_do(${u})`; egal((await sql`select identite_bloquee(${h}) b`)[0].b, true); egal((await ident(u)).identity_hash, null);
+});

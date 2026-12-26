@@ -15,7 +15,7 @@ create table auth.users (
   email_confirmed_at timestamptz, phone_confirmed_at timestamptz, banned_until timestamptz,
   last_sign_in_at timestamptz, created_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$
-  select nullif(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '')::uuid $$;
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub', '')::uuid $$;
 grant execute on function auth.uid() to public;
 
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
