@@ -50,7 +50,7 @@ async function fauxStripe(req: Request): Promise<Response> {
   }
   if ((m = p.match(/^payment_intents\/(\w+)$/))) return ok(S.paiements.get(m[1]));
   if ((m = p.match(/core\/accounts\/(\w+)$/))) return ok({ id: m[1], configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: S.restreints.has(m[1]) ? "restricted" : "active" } } } } } });
-  if (p === "identity/verification_sessions") { const r = { id: id("vs"), status: "requires_input", url: "https://verify.stripe.com/x", metadata: {} }; S.identites.set(r.id, r); return rend(r); }
+  if (p === "identity/verification_sessions") { const r = { id: id("vs"), status: "requires_input", url: "https://verify.stripe.com/x", last_error: null, metadata: {} }; S.identites.set(r.id, r); return rend(r); }
   if (p === "refunds") {
     const pi = S.paiements.get(f.get("payment_intent")!), reste = pi.amount - pi.rendu, a = f.has("amount") ? Number(f.get("amount")) : reste;
     if (!reste) return err("Charge has already been refunded.", "charge_already_refunded");
@@ -63,6 +63,7 @@ async function fauxStripe(req: Request): Promise<Response> {
     if (voir && v.cleSansDroit) return err("This key may not read verified_outputs", "", 403);
     const { cleSansDroit: _, verified_outputs, ...r } = v; return ok(voir ? { ...r, verified_outputs } : r);
   }
+  if ((m = p.match(/^identity\/verification_sessions\/(\w+)\/cancel$/))) { const v = S.identites.get(m[1]); if (v.status !== "requires_input") return err("Cannot cancel"); v.status = "canceled"; return ok(v); }
   const cpt = req.headers.get("stripe-account") ?? "";
   if (p === "balance") return ok({ available: [{ currency: "eur", amount: S.soldes.get(cpt) ?? 0 }], pending: [] });
   if (p === "payouts" && req.method === "GET") return ok({ data: (S.payouts.get(cpt) ?? []).slice(0, Number(u.searchParams.get("limit") ?? 10)), has_more: false });

@@ -83,8 +83,9 @@ Deno.serve(suivi(VERSION, async (req) => {
       stripe(account, "GET", "balance_transactions?limit=50"),
     ]);
     const next = (pend.data ?? []).filter((t: any) => t.status === "pending" && t.net > 0).map((t: any) => t.available_on).sort()[0] ?? null;
+    const { data: auto_jours } = await db.rpc("reglage", { p_cle: "virement_auto_jours", p_defaut: 14, p_min: 1, p_max: 75 });
     return json({
-      available: b.available, pending: b.pending, instant: b.instant, instant_fee: b.instant_fee, next, manual,
+      auto_jours, available: b.available, pending: b.pending, instant: b.instant, instant_fee: b.instant_fee, next, manual,
       payouts: (payouts.data ?? []).map((p: any) => ({ amount: p.amount, status: p.status, method: p.method, created: p.created, arrival: p.arrival_date })),
     });
   } catch (e) {

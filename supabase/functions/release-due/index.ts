@@ -36,7 +36,7 @@ Deno.serve(suivi(VERSION, async (req) => {
   // Position des photos douteuse et demandeur silencieux depuis 48 h : l'équipe Confia tranche
   const { data: doubtful } = await admin.from("jobs").select("id, position_flag").eq("status", "in_review")
     .not("position_flag", "is", null).lt("ended_at", new Date(Date.now() - 48 * 3600_000).toISOString()).limit(50);
-  for (const j of doubtful ?? []) await openDispute(j.id, `Position à vérifier : ${j.position_flag}. Pas de réponse du demandeur sous 48 h.`, null).catch((e) => console.error(j.id, e));
+  for (const j of doubtful ?? []) await openDispute(j.id, `À vérifier : ${j.position_flag}. Pas de réponse du demandeur sous 48 h.`, null).catch((e) => console.error(j.id, e));
 
   // Annulations dont l'argent n'est pas encore rendu (panne de Stripe) : on réessaie
   for (const j of sur(await admin.from("jobs").select("*").eq("status", "cancelled").not("paid_at", "is", null).is("refund_id", null).limit(50)) ?? []) await reglerAnnulation(j);

@@ -108,7 +108,7 @@ Deno.serve(suivi(VERSION, async (req) => {
     }
     if (ev.type === "payout_auto") {
       await send(ev.id, "Votre argent a été viré sur votre compte", [
-        `Pour respecter les règles de notre prestataire de paiement, l'argent ne peut pas rester plus de 90 jours dans votre porte-monnaie. <b>${(Number(ev.amount) / 100).toFixed(2).replace(".", ",")} €</b> viennent donc d'être virés sur votre compte bancaire.`,
+        `L'argent laissé dans votre porte-monnaie part tout seul vers votre banque au bout d'un moment. <b>${(Number(ev.amount) / 100).toFixed(2).replace(".", ",")} €</b> viennent d'être virés sur votre compte bancaire.`,
         "Vous n'avez rien à faire. Le virement arrive en général sous 1 à 3 jours ouvrés.",
       ], "Voir mon porte-monnaie", "argent");
     }

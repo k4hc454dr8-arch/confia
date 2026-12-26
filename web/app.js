@@ -598,7 +598,7 @@ V.argent = async () => {
     : w.available < 100 && w.instant_fee ? `<p class="tiny">Virement classique gratuit${w.next ? ` à partir du ${day(w.next)}` : ' bientôt disponible'}.</p>`
     : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
   ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
-  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Si vous oubliez de le virer, il part tout seul sur votre compte bancaire au bout de 75 jours : notre prestataire de paiement ne peut pas le garder plus de 90 jours. <a href="#versements">Changer de compte bancaire</a>.</p>
+  <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Si vous oubliez de le virer, il part tout seul sur votre compte bancaire au bout de ${w.auto_jours || 75} jours. <a href="#versements">Changer de compte bancaire</a>.</p>
   <p class="tiny">Les sommes que vous recevez sont un revenu : c'est à vous de le déclarer, auprès de <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et de <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p>`;
 };
 
@@ -813,7 +813,7 @@ V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'
   <div class="card"><h3>Prix et commission</h3><p>Le demandeur fixe le prix de la mission. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste.</p>
   <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
   <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire : virement classique gratuit, ou virement instantané avec 1 % de frais, affichés avant de valider.</p></div>
-  <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position, ou si la mission a duré à peine quelques minutes : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
+  <div class="card"><h3>Validation</h3><p>À la fin, le demandeur donne un code à l'intervenant. Selon la mission, l'intervenant envoie aussi des photos avant / après. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf s'il n'a pas eu le code ou si la mission a duré à peine quelques minutes : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
   <div class="card"><h3>Points et classement</h3><p>À date égale, les demandes des personnes qui ont le plus de points s'affichent en premier. Le demandeur voit aussi en premier les candidats qui ont le plus de points. La note en étoiles reste toujours affichée.</p>${SCORE_RULES}</div>
   <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant. Si personne n'est venu, touchez « L'intervenant n'est pas venu » 15 minutes après l'heure : vous êtes remboursé en totalité.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune en 12 mois, le compte est exclu. Pas de carton si la mission a été payée moins de 2 h avant le début.</p></div>
   <p class="tiny" style="margin-top:16px"><a href="#cgu">Conditions d'utilisation</a> · <a href="#confidentialite">Confidentialité</a> · <a href="#mentions">Mentions légales</a></p>
@@ -879,7 +879,8 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <p>Inscription abandonnée : si vous commencez une inscription sans la terminer, votre photo et les informations saisies sont effacées automatiquement sous 24 h.</p>
 <p><b>Les proches que vous déclarez.</b> Si vous organisez une intervention chez quelqu'un qui n'utilise pas l'application, vous nous confiez ses nom, adresse, téléphone et vos consignes. Vous devez l'avoir informé et obtenu son accord : c'est la condition pour l'ajouter. Ces informations ne servent qu'à réaliser l'intervention. L'intervenant ne voit que le prénom et le lien de parenté avant de postuler ; le nom complet et le téléphone lui sont donnés avec l'adresse, une fois la mission payée. Vous pouvez retirer un proche à tout moment, ses coordonnées sont alors effacées. Elles le sont aussi si vous fermez votre compte. Cette personne peut nous écrire pour demander leur effacement, ou refuser qu'elles soient conservées.</p>
 <p>Messages de la communauté : tant que votre compte existe.</p>
-<p>Données de connexion : 1 an, comme l'impose la loi.</p></div>
+<p>Données de connexion : 1 an, comme l'impose la loi.</p>
+<p>Copies de secours chiffrées : 30 jours. Une donnée effacée peut y rester pendant ce délai, sans être utilisée.</p></div>
 <div class="card"><h3>Vos droits</h3><p>Vous pouvez demander à voir vos données, à les corriger, à les effacer, à les récupérer dans un fichier, à limiter leur utilisation, ou vous opposer à certains traitements. Vous pouvez aussi donner des instructions sur ce qu'il advient de vos données après votre décès.</p>
 <p>Écrivez à ${MAIL}. Nous répondons sous un mois. Une pièce d'identité peut vous être demandée en cas de doute.</p>
 <p>Certaines données ne peuvent pas être effacées tant que la loi nous oblige à les garder, par exemple les factures.</p>
@@ -896,7 +897,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <div class="card"><h3>3. Prix, commission et paiement</h3><p>Le demandeur fixe le prix. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste. Les prix affichés à l'intervenant sont toujours ceux qu'il recevra, commission déjà retirée.</p>
 <p>Le demandeur paie au moment où il accepte un intervenant. L'argent est conservé par Stripe, notre prestataire de paiement, et n'est versé à l'intervenant qu'une fois la mission validée.</p>
 <p>Le virement classique est gratuit. Le virement instantané coûte 1 % du montant, à la charge de l'intervenant, affiché avant chaque virement.</p></div>
-<div class="card"><h3>4. Réaliser et valider une mission</h3><p>Selon la catégorie, l'intervenant envoie une photo avant et une photo après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 heures pour valider ou signaler un problème. Sans réponse de sa part, l'intervenant est payé automatiquement.</p>
+<div class="card"><h3>4. Réaliser et valider une mission</h3><p>À la fin, le demandeur donne un code à l'intervenant, qui le saisit dans l'appli. Selon la catégorie, l'intervenant envoie aussi une photo avant et une photo après. Le demandeur a ensuite 6 heures pour valider ou signaler un problème. Sans réponse de sa part, l'intervenant est payé automatiquement. Sans code de fin, rien n'est payé automatiquement : le demandeur valide lui-même, ou l'équipe Confia décide d'après les preuves.</p>
 <p>La position de l'intervenant est enregistrée au début de la mission. Si une photo est prise à plus de 500 mètres de l'adresse ou sans position, ou si la mission a duré à peine quelques minutes, il n'y a pas de paiement automatique : le demandeur doit valider lui-même. Sans réponse sous 48 heures, l'équipe Confia tranche.</p></div>
 <div class="card"><h3>5. Annuler</h3><p><b>Le demandeur</b> annule gratuitement plus de 24 h avant le début. Moins de 24 h avant, 30 % du prix sont retenus : la moitié dédommage l'intervenant, l'autre moitié revient à Confia. Une fois l'heure passée, on n'annule plus : si l'intervenant n'est pas venu, le demandeur le signale et il est remboursé en totalité, sauf si l'intervenant répond dans les 2 heures. Le reste est remboursé sur la carte utilisée pour payer.</p>
 <p><b>L'intervenant</b> qui annule moins de 24 h avant, ou qui ne se présente pas, reçoit un carton jaune et ne peut plus postuler pendant 48 heures. Le demandeur est intégralement remboursé. Au deuxième carton jaune en 12 mois, le compte est exclu définitivement. Aucun carton n'est donné si la mission a été payée moins de 2 heures avant le début.</p></div>
@@ -1154,7 +1155,7 @@ V.suivi = async () => {
   const jobs = myJobs.data || [];
   const work = jobs.filter(j => j.worker === uid), asked = jobs.filter(j => j.requester === uid);
   const codes = {};
-  const needCode = asked.filter(j => j.validation === 'code' && j.status === 'paid').map(j => j.id);
+  const needCode = asked.filter(j => j.status === 'paid').map(j => j.id);
   if (needCode.length) { const { data } = await sb.from('job_secrets').select('*').in('job_id', needCode); (data || []).forEach(s => codes[s.job_id] = s.code); }
   const pics = {};
   for (const j of asked.filter(j => j.status === 'in_review' && j.before_path))
@@ -1179,8 +1180,8 @@ V.suivi = async () => {
     ${j.status === 'cancelled' ? `<p class="tiny">${POURQUOI.demandeur[j.cancel_reason] ? POURQUOI.demandeur[j.cancel_reason] + (j.paid_at ? ` Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.` : '') : j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'no_show_sans_carton' ? "Mission non faite : elle a été confirmée trop tard. Vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'paiement_tardif' ? "Votre paiement est arrivé après le début du créneau : il est remboursé en totalité, " + CARTE + '.' : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus. ${eur(j.price_cents - j.cancel_fee_cents)} vous sont remboursés ${CARTE}.` : !j.paid_at ? 'Annulée avant le paiement.' : j.cancelled_by === j.worker ? `Annulée par l'intervenant. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}. Votre demande est remise en ligne.` : `Annulée. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.`}</p>` : ''}
     ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${j.started_at ? `${nm(j.worker_p)} a commencé mais n'a pas encore terminé dans l'appli.` : `${nm(j.worker_p)} n'a pas signalé son arrivée. Sans réponse de votre part, vous serez remboursé automatiquement 2 h après la fin du créneau.`} Votre argent reste bloqué en attendant.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>` : ''}
-    ${j.status === 'paid' && codeOuvert(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir au plus tard 2 h après la fin du créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div>${over(j) || !peutSignaler(j) ? '' : `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`}` : ''}
-    ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p>${peutSignaler(j) ? `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}` : ''}
+    ${j.status === 'paid' && codeOuvert(j) ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} <b>à la fin, jamais avant</b>, seulement si tout s'est bien passé. Il doit le saisir au plus tard 2 h après la fin du créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div>${over(j) || !peutSignaler(j) ? '' : `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`}` : ''}
+    ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra aussi des photos avant / après prises dans l'appli.</p>` : ''}
     ${j.status === 'in_review' ? `${pics[j.id] ? `<div class="pics"><figure><div class="ill"><img src="${esc(pics[j.id][0])}" alt="Avant"></div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill"><img src="${esc(pics[j.id][1])}" alt="Après"></div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>` : '<p class="tiny">Code de validation saisi dans les temps.</p>'}
       ${reviewNote(j, j.worker_p)}
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
@@ -1251,12 +1252,14 @@ V.travail = async id => {
     const url = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
     const [bp, ap] = await Promise.all([url(j.before_path), url(j.after_path)]);
     return top + head + `<div class="step"><span class="badge o">Étape 2 sur 2</span><h3>Terminer la mission</h3>
-    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. <b>Autorisez la localisation</b> : sans elle, à plus de 500 m de l'adresse, ou si la mission dure à peine quelques minutes, pas de paiement automatique.</p>
+    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. À la fin, le demandeur vous donne son code. Sans code, ou si la mission dure à peine quelques minutes, pas de paiement automatique.</p>
     <div class="pics"><figure><div class="ill">${bp ? `<img src="${esc(bp)}" alt="Avant">` : ''}</div><figcaption>${bp ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
     <figure><div class="ill">${ap ? `<img src="${esc(ap)}" alt="Après">` : ''}</div><figcaption>${ap ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
     <label for="pa2">📷 Photo une fois fini <span class="hint">obligatoire</span></label><input id="pa2" type="file" accept="image/*" capture="environment" data-proof="after" data-job="${j.id}" ${j.after_path ? 'disabled' : ''}>
     <p class="tiny">${j.after_path ? 'Photo enregistrée. Vous pouvez terminer.' : "Sans cette photo, le bouton Terminer reste bloqué."}</p>
-    <button class="btn big-go" data-a="submitPics" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>■ Terminer la mission</button></div>`;
+    <label for="cd">Code de fin donné par le demandeur</label><input id="cd" inputmode="numeric" maxlength="4" placeholder="4 chiffres"><div id="ec" class="err"></div>
+    <button class="btn big-go" data-a="submitPics" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>■ Terminer la mission</button></div>
+    <button class="btn alt" data-a="sansCode" data-x="${j.id}" ${j.before_path && j.after_path ? '' : 'disabled'}>Je n'ai pas eu le code</button>`;
   }
   const { data: log } = await sb.from('code_attempts').select('*').eq('job_id', j.id).order('at');
   const blocked = (log || []).length >= 5;
@@ -1282,9 +1285,8 @@ V.encours = async id => {
   const step = (on, t, sub) => `<div class="tl ${on ? 'on' : ''}"><span></span><div><b>${t}</b>${sub ? `<span class="tiny">${sub}</span>` : ''}</div></div>`;
   let body = '';
   if (j.status === 'paid') {
-    body = j.validation === 'code'
-      ? `<div class="step"><h3>Votre code de fin de mission</h3><p class="tiny">À la fin, <b>si tout s'est bien passé</b>, donnez ce code à ${nm(w)}. Il le saisit dans son appli, au plus tard 2 h après la fin du créneau.</p><div class="code big-code">${esc(sec?.code || '····')}</div></div>`
-      : `<div class="step"><h3>Validation par photos</h3><p class="tiny">${nm(w)} prendra une photo avant et une photo après dans l'appli. Vous pourrez les vérifier ici, puis valider.</p></div>`;
+    body = `<div class="step"><h3>Votre code de fin de mission</h3><p class="tiny">À la fin, <b>jamais avant</b>, et si tout s'est bien passé, donnez ce code à ${nm(w)}. Il le saisit dans son appli, au plus tard 2 h après la fin du créneau. Vous n'êtes pas sur place ? Donnez-le par message quand c'est fini.</p><div class="code big-code">${esc(sec?.code || '····')}</div></div>`
+      + (j.validation === 'photo' ? `<div class="step"><h3>Photos</h3><p class="tiny">${nm(w)} prendra aussi une photo avant et une photo après dans l'appli. Vous les verrez ici avant de valider.</p></div>` : '');
     if (over(j)) body += `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>`;
     else if (peutSignaler(j)) body += `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`;
     body += avantDebut(j);
@@ -1908,7 +1910,7 @@ const A = {
     $('#pc').value = x; $('#prest').hidden = false;
     $('#pq').innerHTML = qBox(x); qUp();
     $('#pd').placeholder = `Ex. ${EX[x][0]}. ${EX[x][1].replace(/^Ex\.\s*/, '')}`;
-    $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous vérifiez, puis vous validez." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
+    $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous recevrez aussi un code à lui donner à la fin." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
     glide($('#prest'));
   },
   async withdraw(x) { const { error } = await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); if (error) toast('Impossible de retirer. Réessayez.'); render(); },
@@ -1959,7 +1961,20 @@ const A = {
     sheet(''); toast(r.red_card ? 'Mission annulée. Deuxième carton jaune : votre compte est exclu définitivement.' : r.yellow_card ? 'Mission annulée. Carton jaune : candidatures bloquées 48 h.' : r.fee_cents ? `Mission annulée. ${eur(r.fee_cents)} de frais retenus, le reste est remboursé.` : 'Mission annulée.', 6000);
     location.hash = '#suivi';
   },
-  async submitPics(x) { const r = await fn('job-action', { job_id: +x, action: 'submit', ...(await pos()) }); toast(r.flagged ? "Photos envoyées. Leur position n'a pas pu être confirmée : le demandeur doit valider lui-même." : 'Photos envoyées. Le demandeur a 6 h pour valider.', 6000); location.hash = '#suivi'; },
+  async submitPics(x) {
+    const code = val('cd'); if (!/^\d{4}$/.test(code)) return err('ec', "4 chiffres. Pas de code ? Touchez « Je n'ai pas eu le code ».");
+    await A.finPics(x, { code });
+  },
+  sansCode(x) {
+    sheet(`<h3>Terminer sans le code ?</h3><p class="mut">Vos photos partent quand même au demandeur, mais <b>rien n'est payé tout seul</b> : il doit valider lui-même. S'il ne répond pas sous 48 h, l'équipe Confia regarde les preuves et décide. Demandez-lui d'abord le code par message.</p>
+      <button class="btn" data-a="sansCodeGo" data-x="${x}">Envoyer sans le code</button>`);
+  },
+  async sansCodeGo(x) { sheet(''); await A.finPics(x, {}); },
+  async finPics(x, plus) {
+    const r = await fn('job-action', { job_id: +x, action: 'submit', ...plus, ...(await pos()) });
+    if (r.result === 'wrong') return err('ec', `Code faux. Encore ${r.left} essai(s).`);
+    toast(r.flagged ? "Mission envoyée. Pas de paiement automatique : le demandeur doit valider lui-même." : 'Mission terminée. Le demandeur a 6 h pour signaler un problème, sinon vous êtes payé automatiquement.', 6000); location.hash = '#suivi';
+  },
   async checkCode(x) {
     const code = val('cd'); if (!/^\d{4}$/.test(code)) return err('ec', '4 chiffres.');
     const r = await fn('job-action', { job_id: +x, action: 'code', code, ...(await pos()) });

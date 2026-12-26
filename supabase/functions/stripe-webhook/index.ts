@@ -2,7 +2,7 @@
 // Signature vérifiée : personne d'autre ne peut se faire passer pour Stripe.
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
-import { admin, alerteFinie, alerter, applyIdentity, eur, openDispute, stripe, sur } from "../_shared/common.ts";
+import { admin, alerteFinie, alerter, applyIdentity, compterIdentite, eur, openDispute, stripe, sur } from "../_shared/common.ts";
 
 // Deux points d'arrivée possibles chez Stripe : ton compte, et les comptes connectés (intervenants)
 const secrets = [Deno.env.get("STRIPE_WEBHOOK_SECRET"), Deno.env.get("STRIPE_WEBHOOK_SECRET_CONNECT")].filter(Boolean) as string[];
@@ -79,6 +79,7 @@ Deno.serve(suivi(VERSION, async (req) => {
     case "charge.dispute.closed": await contestation(event.data.object, true); break;
     case "identity.verification_session.verified":
     case "identity.verification_session.requires_input": {
+      await compterIdentite(event.data.object, event.id);
       await applyIdentity((event.data.object as any).id);
       break;
     }

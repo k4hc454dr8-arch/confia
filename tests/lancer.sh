@@ -8,7 +8,7 @@ arreter() { [ -f "$T/pgrst.pid" ] && kill "$(cat "$T/pgrst.pid")" 2>/dev/null
 trap 'arreter; rm -rf "$T"' EXIT
 "$ICI/banc/base.sh" "$PROJET" "$T" || exit 1
 R=0
-CONFIA_PROJET="$PROJET" "${DENO:-deno}" test -A --no-check --no-lock --node-modules-dir=none "$ICI/erreurs.test.ts" "$ICI/abus.test.ts" "$ICI/hasard.test.ts" 2>"$T/journal" || R=1
+CONFIA_PROJET="$PROJET" "${DENO:-deno}" test -A --no-check --no-lock --node-modules-dir=none "$ICI/erreurs.test.ts" "$ICI/abus.test.ts" "$ICI/limites.test.ts" "$ICI/hasard.test.ts" 2>"$T/journal" || R=1
 [ $R = 1 ] && tail -40 "$T/journal"
 python3 "$PROJET/tests/securite.py" || R=1
 python3 "$PROJET/outils/versions.py" --verifier || R=1

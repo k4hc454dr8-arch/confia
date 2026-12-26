@@ -164,6 +164,37 @@ export async function fermerPaiement(job: any) {
   try { await stripe.checkout.sessions.expire(job.checkout_session_id); } catch { /* déjà payée ou expirée : le webhook remboursera */ }
 }
 
+// Ouvre la page de contrôle d'identité, dans la limite permise (réglages identite_par_compte et identite_par_jour).
+// `cles` : empreintes de la personne (son compte, ou son email et son téléphone). `ancienne` : sa page précédente.
+export const empreinte = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}|${s}`)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+export async function ouvrirIdentite(cles: string[], connexion: string | null, metadata: Record<string, string>, retour: string, ancienne?: string | null) {
+  // Page déjà ouverte mais jamais utilisée : on rouvre la même, cela ne coûte rien et ne compte pas
+  if (ancienne) try {
+    const v: any = await stripe.identity.verificationSessions.retrieve(ancienne);
+    if (v.status === "requires_input" && !v.last_error && v.url) return { id: v.id as string, url: v.url as string };
+  } catch (e) { console.error("ancienne page d'identité", e); }
+  const r = sur(await admin.rpc("identite_essai", { p_cles: await Promise.all(cles.map(empreinte)), p_connexion: connexion ? await empreinte(connexion) : null })) as any;
+  if (r.refus) throw new HttpError(429, r.refus === "compte" ? "Vous avez atteint le nombre de vérifications permis par jour. Réessayez dans 24 h."
+    : r.refus === "connexion" ? "Trop de vérifications depuis cette connexion aujourd'hui. Réessayez demain."
+    : "Les vérifications d'identité sont en pause pour aujourd'hui. L'équipe est prévenue : réessayez demain.");
+  let s: any;
+  try {
+    s = await stripe.identity.verificationSessions.create({
+      type: "document", metadata,
+      options: { document: { allowed_types: ["id_card", "passport", "driving_license"], require_live_capture: true, require_matching_selfie: true } },
+      return_url: retour,
+    });
+  } catch (e) { await admin.from("identite_essais").delete().eq("id", r.id); throw e; } // panne de Stripe : l'essai est rendu
+  sur(await admin.from("identite_essais").update({ session_id: s.id }).eq("id", r.id));
+  return { id: s.id as string, url: s.url as string };
+}
+// Stripe vient de contrôler une pièce (contrôle payant) : on le compte, et on ferme la page si la limite est atteinte
+export async function compterIdentite(v: any, message: string) {
+  if (v.status !== undefined && v.status !== "verified" && !v.last_error) return;
+  const trop = sur(await admin.rpc("identite_envoi", { p_session: v.id, p_message: message }));
+  if (trop && v.status === "requires_input") try { await stripe.identity.verificationSessions.cancel(v.id); } catch (e) { console.error("fermeture de la page d'identité", e); }
+}
+
 // Lit la pièce contrôlée par Stripe et décide. En production, une pièce qu'on ne peut pas lire n'est jamais acceptée.
 export async function lireIdentite(sessionId: string) {
   let v: any = await stripe.identity.verificationSessions.retrieve(sessionId);
@@ -198,7 +229,7 @@ export async function applyIdentity(sessionId: string) {
   const uid = v.metadata?.user_id;
   if (!uid) return "unknown";
   const note = (x: Record<string, unknown>) => admin.from("profiles_private").update(x).eq("id", uid).then(sur);
-  if (v.status === "requires_input") { await note({ identity_status: "failed" }); return "failed"; }
+  if (v.status === "requires_input" || v.status === "canceled") { await note({ identity_status: "failed" }); return "failed"; }
   if (v.status !== "verified") return v.status;
   if (refus) { await note({ identity_status: refus }); return refus; }
   if (await identiteDejaPrise(hash, uid)) { await note({ identity_status: "duplicate" }); return "duplicate"; }

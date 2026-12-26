@@ -11,10 +11,13 @@ const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOStrin
 
 // Contrôle de position des photos : plus de 500 m de l'adresse, ou position absente → pas de paiement automatique
 const MAX_PHOTO_DISTANCE_M = 500;
-async function positionFlag(job: any): Promise<string | null> {
+function tropVite(job: any): string | null {
   // Un travail fini en quelques minutes sur un créneau de plusieurs heures : le demandeur doit regarder avant de payer
   const creneau = Date.parse(job.missions.slot_end) - Date.parse(job.missions.slot_start), duree = Date.now() - Date.parse(job.started_at ?? job.before_at);
   if (duree < Math.min(creneau / 4, 30 * 60_000)) return `Mission terminée en ${Math.max(1, Math.round(duree / 60_000))} min pour un créneau de ${creneau < 3600_000 ? `${Math.round(creneau / 60_000)} min` : `${(creneau / 3600_000).toFixed(1).replace(".0", "").replace(".", ",")} h`}`;
+  return null;
+}
+async function positionFlag(job: any): Promise<string | null> {
   const pts = [[job.before_lat, job.before_lng], [job.after_lat, job.after_lng]];
   if (pts.some(([a, b]) => a == null || b == null)) return "Position absente sur une photo";
   const { data: p } = await admin.from("mission_private").select("lat, lng").eq("mission_id", job.mission_id).maybeSingle();
@@ -126,9 +129,22 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
     // Photos avant + après envoyées : le demandeur a REVIEW_HOURS heures pour valider ou signaler
     case "submit": {
       if (!isWorker || job.status !== "paid" || !job.before_path || !job.after_path) throw new HttpError(409, "Il manque une photo.");
-      const flag = await positionFlag(job);
+      // Le code donné par le demandeur à la fin. Sans lui, les photos partent quand même mais rien n'est payé tout seul.
+      let code_fin = "sans";
+      if (body.code !== undefined) {
+        const res = sur(await admin.rpc("essayer_code", {
+          p_job: job.id, p_code: String(body.code).trim().slice(0, 10), p_max: MAX_CODE_TRIES, p_marge: `${CODE_GRACE_HOURS} hours`, p_lat: lat, p_lng: lng,
+        })) as string;
+        if (res === "ferme") throw new HttpError(409, "La mission vient de changer. Actualisez la page.");
+        if (res.startsWith("faux:")) return json({ result: "wrong", left: Number(res.slice(5)) });
+        code_fin = res === "bloque" ? "faux" : res === "hors_creneau" ? "tard" : "bon";
+      }
+      // Le bon code vaut mieux que la position. Il n'efface pas une mission finie trop vite : on a pu le demander en arrivant.
+      const vite = tropVite(job);
+      const flag = vite ?? (code_fin === "bon" ? null : code_fin === "faux" ? `${MAX_CODE_TRIES} codes de fin faux` : code_fin === "tard" ? "Code de fin saisi trop tard"
+        : ["Pas de code de fin", await positionFlag(job)].filter(Boolean).join(". "));
       await changer({
-        status: "in_review", position_flag: flag, review_deadline: deadline(),
+        code_fin, status: "in_review", position_flag: flag, review_deadline: deadline(),
         ended_at: new Date().toISOString(), end_lat: lat, end_lng: lng,
       });
       return json({ ok: true, review_deadline: deadline(), flagged: !!flag });

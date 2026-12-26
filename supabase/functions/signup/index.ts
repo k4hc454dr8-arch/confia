@@ -6,7 +6,7 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { alerter, identiteDejaPrise, lireIdentite, stripe } from "../_shared/common.ts";
+import { alerter, HttpError, identiteDejaPrise, lireIdentite, ouvrirIdentite } from "../_shared/common.ts";
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -19,17 +19,13 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const sha = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).map((b) => b.toString(16).padStart(2, "0")).join("");
 const clean = (x: unknown, max = 80) => String(x ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 
-const ESSAIS_MAX = 5, PAR_CONNEXION = 30, ALERTE_JOUR = 300;
-async function newSession(id: string) {
-  const s = await stripe.identity.verificationSessions.create({
-    type: "document",
-    metadata: { signup_id: id },
-    options: { document: { allowed_types: ["id_card", "passport", "driving_license"], require_live_capture: true, require_matching_selfie: true } },
-    return_url: `${SITE_URL}/#inscription-retour`,
-  });
-  await db.from("signups").update({ identity_session_id: s.id, status: "identity" }).eq("id", id);
+const PAR_CONNEXION = 30, ALERTE_JOUR = 300;
+async function newSession(x: { id: string; email: string; phone: string; identity_session_id?: string | null }, ip: string) {
+  const s = await ouvrirIdentite([`email:${x.email}`, `tel:${x.phone}`], ip || null, { signup_id: x.id }, `${SITE_URL}/#inscription-retour`, x.identity_session_id);
+  await db.from("signups").update({ identity_session_id: s.id, status: "identity" }).eq("id", x.id);
   return s.url;
 }
+const connexion = (req: Request) => (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
 
 async function load(b: any) {
   const { data } = await db.from("signups").select("*").eq("id", String(b.id ?? "")).maybeSingle();
@@ -88,7 +84,7 @@ async function start(b: any, ip: string) {
   const avatar_url = db.storage.from("avatars").getPublicUrl(path).data.publicUrl;
   const { error } = await db.from("signups").insert({ id, token_hash: await sha(token), ...f, avatar_url, ip_hash });
   if (error) return json({ error: "Enregistrement impossible, veuillez réessayer." }, 500);
-  return json({ id, token, url: await newSession(id) });
+  return json({ id, token, url: await newSession({ id, email: f.email, phone: f.phone }, ip) });
 }
 
 // Au retour de Stripe : identité vérifiée ? (le compte n'est pas encore créé)
@@ -146,18 +142,17 @@ Deno.serve(suivi(VERSION, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const b = await req.json();
-    if (b.action === "start") return await start(b, (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim());
+    if (b.action === "start") return await start(b, connexion(req));
     if (b.action === "finish") return await finish(b);
     if (b.action === "complete") return await complete(b);
     if (b.action === "retry") {
       const s = await load(b);
       if (s.status !== "identity") return json({ error: "Inscription déjà terminée." }, 409);
-      if ((s.essais ?? 1) >= ESSAIS_MAX) return json({ error: "Trop de tentatives. Réessayez demain avec une nouvelle inscription." }, 429);
-      await db.from("signups").update({ essais: (s.essais ?? 1) + 1 }).eq("id", s.id);
-      return json({ url: await newSession(s.id) });
+      return json({ url: await newSession(s, connexion(req)) });
     }
     return json({ error: "Action inconnue." }, 400);
   } catch (e) {
+    if (e instanceof HttpError) return json({ error: e.message }, e.status);
     console.error(e);
     return json({ error: e instanceof Error && /Inscription/.test(e.message) ? e.message : "Erreur serveur, veuillez réessayer." }, 500);
   }

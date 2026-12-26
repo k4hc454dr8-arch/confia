@@ -84,7 +84,7 @@ const photos = async (o: { duree: number; loin?: boolean }) => {
   for (const k of ["before", "after"]) { B.fichiers.add(`proofs/${j}/${k}.jpg`);
     if (k === "after") { egal((await act(j, w, "start", p)).status, 200); await sql`update jobs set started_at = now() - ${o.duree + " minutes"}::interval where id = ${j}`; }
     egal((await act(j, w, "proof", { kind: k, path: `${j}/${k}.jpg`, ...p })).status, 200); }
-  egal((await act(j, w, "submit")).status, 200); await sql`update jobs set review_deadline = now() - interval '1 minute' where id = ${j}`; await B.appel("release-due", {});
+  egal((await act(j, w, "submit", { code: (await sql`select code from job_secrets where job_id = ${j}`)[0].code })).status, 200); await sql`update jobs set review_deadline = now() - interval '1 minute' where id = ${j}`; await B.appel("release-due", {});
   return { d, w, j };
 };
 t("05a. Mission de 2 h « faite » en quelques minutes : pas de paiement automatique, le demandeur est averti", async () => {
@@ -243,7 +243,8 @@ t("21. Une annonce ne peut pas afficher une image d'un autre site", async () => 
 t("24. Inscriptions en masse depuis une même connexion : bloquées ; relances d'identité limitées", async () => {
   const s = (i: number, ip: string) => B.appel("signup", { action: "start", first_name: "Léa", last_name: "Martin", birth_city: "Lyon", birth_country: "France", birthdate: "1990-01-01", email: `r${S.n}-${i}@x.fr`, phone: "+336" + (20000000 + S.n * 50 + i), photo: "data:image/jpeg;base64,AAAA" }, undefined, "POST", { "x-forwarded-for": ip + ", 10.0.0.1" });
   let ok = 0, r: any; for (let i = 0; i < 35; i++) { const x = await s(i, "1.2.3.4"); if (x.status === 200) { ok++; r = x.d; } } egal(ok, 30); egal((await s(99, "5.6.7.8")).status, 200);
-  let n = 0; for (let i = 0; i < 9; i++) n += (await B.appel("signup", { action: "retry", id: r.id, token: r.token })).status === 200 ? 1 : 0; egal(n, 4);
+  const refaire = async () => { const [x] = await sql`select identity_session_id i from signups where id = ${r.id}`; S.identites.get(x.i).last_error = { code: "document_unverified_other" }; return (await B.appel("signup", { action: "retry", id: r.id, token: r.token }, undefined, "POST", { "x-forwarded-for": "9.9.9.9" })).status; };
+  let n = 0; for (let i = 0; i < 9; i++) n += await refaire() === 200 ? 1 : 0; egal(n, 2); // 3 par jour en tout, inscription comprise
 });
 t("25. L'administrateur peut donner un carton après un litige, avec une raison ; un membre non", async () => {
   const w = await B.membre(), v = await B.membre(), a = await B.membre({ admin: true }); egal((await B.rpc(v, "carton_donner", { p_user: w, p_motif: "pas content" })).ok, false);

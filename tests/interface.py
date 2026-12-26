@@ -8,7 +8,7 @@ def ck(nom, vrai):
 ck("04. l'intervenant a le bouton « J'ai travaillé »", """data-a="workerReport" data-x="${j.id}">J'ai travaillé""" in app)
 ck('09. les consignes préviennent : ni code ni clé', "un code d'entrée ni l'endroit d'une clé" in app)
 ck('11. un candidat retiré ou écarté automatiquement peut se représenter', "o.status === 'withdrawn' || (o.status === 'refused' && o.auto_refused)" in app)
-ck('12. le code reste affiché 2 h après le créneau', "codeOuvert(j) && j.validation === 'code'" in app and 'pendant le créneau' not in app)
+ck('12. le code reste affiché 2 h après le créneau', "j.status === 'paid' && codeOuvert(j) ?" in app and 'pendant le créneau' not in app)
 ck('15. les alertes sont affichées en modération', "'alertes_liste'" in app and 'data-a="alerteFermer"' in app)
 # audit 2 (26/12/2026)
 css = (R / 'web/style.css').read_text(encoding='utf8')
@@ -17,6 +17,8 @@ ck('04. l\'appli lit son propre profil par mon_profil', "rpc('mon_profil')" in a
 ck('06. le demandeur a le bouton « L\'intervenant n\'est pas venu »', 'data-a="absent"' in app)
 ck('16. on peut corriger une adresse, et une demande sans adresse n\'est pas publiée', 'data-a="adresse"' in app and 'if (eAd)' in app)
 ck('fenêtres : devant la barre du bas', '.ov{z-index:45}' in css)
+ck('C. mission à photos : champ du code et bouton « Je n\'ai pas eu le code »', 'data-a="sansCode"' in app and 'Je n\'ai pas eu le code</button>' in app and 'jamais avant' in app)
+ck('V. la durée affichée vient du réglage', 'au bout de ${w.auto_jours || 75} jours' in app)
 # Chaque bouton doit avoir son action
 actions = set(re.findall(r'data-a="(\w+)"', app)); corps = app[app.index('const A = {'):]
 for a in sorted(x for x in actions if not re.search(r'(^|[\s,{])(async )?' + x + r'\s*[(:]', corps, re.M)): ck(f'le bouton « {a} » a une action', False)

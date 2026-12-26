@@ -1,5 +1,6 @@
 // L'argent ne peut pas rester plus de 90 jours sur le compte Stripe d'un intervenant (règle Stripe, France).
-// Cette fonction tourne chaque jour : elle prévient à 60 jours, puis vire l'argent automatiquement à 75 jours.
+// L'intervenant peut virer son argent quand il veut. S'il l'oublie, cette fonction (chaque jour) le vire au bout de
+// `virement_auto_jours` (réglage, 75 au plus pour garder 15 jours de marge). Compte fermé : dès que l'argent est disponible.
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -7,7 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
-const JOUR = 86400, RAPPEL = 60 * JOUR, AUTO = 75 * JOUR;
+const JOUR = 86400;
 const eur = (l: any[] | undefined) => (l ?? []).filter((x: any) => x.currency === "eur").reduce((s: number, x: any) => s + x.amount, 0);
 
 async function stripe(account: string, method: string, path: string, form?: Record<string, string>, idem?: string) {
@@ -43,7 +44,7 @@ const notify = (type: string, id: string, extra: Record<string, unknown> = {}) =
 
 // Depuis quand l'argent attend : le plus ancien encaissement qui suit le dernier virement.
 // Sur le compte de l'intervenant, l'argent reçu apparaît en « payment » ; « advance » correspond à un virement instantané déjà payé.
-async function depuis(account: string) {
+async function depuis(account: string): Promise<{ debut: number | null; dernier: number }> {
   // Un virement raté rend l'argent : il ne compte pas, sinon il remettrait les 90 jours à zéro
   const po = await stripe(account, "GET", "payouts?limit=50");
   const dernier = (po.data ?? []).find((x: any) => !["failed", "canceled"].includes(x.status))?.created ?? 0;
@@ -55,15 +56,16 @@ async function depuis(account: string) {
     const tx = await stripe(account, "GET", `balance_transactions?limit=100${apres}`);
     const lot = tx.data ?? [];
     for (const t of lot) {
-      if (t.created > dernier && t.amount > 0 && (t.type === "payment" || t.type === "transfer")) {
+      // Encaissé avant le dernier virement mais pas encore disponible ce jour-là : cet argent attend toujours
+      if (Math.max(t.created, t.available_on ?? 0) > dernier && t.amount > 0 && (t.type === "payment" || t.type === "transfer")) {
         if (plusAncien === null || t.created < plusAncien) plusAncien = t.created;
       }
     }
     // Inutile de remonter plus loin : tout le reste précède le dernier virement.
-    if (!tx.has_more || !lot.length || lot[lot.length - 1].created <= dernier) break;
+    if (!tx.has_more || !lot.length || lot[lot.length - 1].created <= dernier - 30 * JOUR) break;
     apres = `&starting_after=${lot[lot.length - 1].id}`;
   }
-  return plusAncien;
+  return { debut: plusAncien, dernier };
 }
 
 Deno.serve(suivi(VERSION, async (req) => {
@@ -72,8 +74,10 @@ Deno.serve(suivi(VERSION, async (req) => {
 
   const body = await req.json().catch(() => ({} as any));
   const { data: gens, error } = await db.from("profiles_private")
-    .select("id, stripe_account_id, payouts_enabled, payout_warned_at").not("stripe_account_id", "is", null);
+    .select("id, stripe_account_id, payouts_enabled, payout_warned_at, profiles(closed_at)").not("stripe_account_id", "is", null);
   if (error) throw error; // la tâche n'est pas notée réussie : la veille préviendra
+  const { data: jours, error: e2 } = await db.rpc("reglage", { p_cle: "virement_auto_jours", p_defaut: 14, p_min: 1, p_max: 75 });
+  if (e2) throw e2;
   const now = Math.floor(Date.now() / 1000), out: Record<string, unknown>[] = [];
 
   for (const p of gens ?? []) {
@@ -84,7 +88,8 @@ Deno.serve(suivi(VERSION, async (req) => {
       const b = await stripe(p.stripe_account_id!, "GET", "balance");
       const dispo = eur(b.available), attente = eur(b.pending);
       if (dispo + attente <= 0) continue;
-      const debut = await depuis(p.stripe_account_id!);
+      const { debut, dernier } = await depuis(p.stripe_account_id!);
+      const ferme = !!(p as any).profiles?.closed_at, AUTO = ferme ? 0 : Number(jours) * JOUR, RAPPEL = AUTO > 21 * JOUR ? AUTO - 15 * JOUR : AUTO;
       if (!debut) continue;
       const age = now - debut;
       if (body.dry) { out.push({ id: p.id, jours: Math.round(age / JOUR), dispo, attente, banque: !!p.payouts_enabled }); continue; }
@@ -96,14 +101,14 @@ Deno.serve(suivi(VERSION, async (req) => {
       if (age >= AUTO && p.payouts_enabled && dispo > 0) {
         await stripe(p.stripe_account_id!, "POST", "payouts",
           { amount: String(dispo), currency: "eur", description: "Virement automatique Confia" },
-          `auto-${p.id}-${Math.floor(debut / JOUR)}`);
+          `auto-${p.id}-${dernier}-${dispo}`);
         await db.from("profiles_private").update({ payout_warned_at: new Date().toISOString() }).eq("id", p.id);
         await notify("payout_auto", p.id, { amount: dispo });
         out.push({ id: p.id, action: "vire", dispo });
-      } else if (prevenu > 7 * JOUR) {
+      } else if (!ferme && prevenu > 7 * JOUR && !(p.payouts_enabled && age >= AUTO)) {
         await db.from("profiles_private").update({ payout_warned_at: new Date().toISOString() }).eq("id", p.id);
-        await notify("payout_warn", p.id, { amount: dispo + attente, bank: !!p.payouts_enabled, jours: Math.max(0, Math.round((90 * JOUR - age) / JOUR)) });
-        out.push({ id: p.id, action: "rappel", jours: Math.round((90 * JOUR - age) / JOUR) });
+        await notify("payout_warn", p.id, { amount: dispo + attente, bank: !!p.payouts_enabled, jours: Math.max(0, Math.round((AUTO - age) / JOUR)) });
+        out.push({ id: p.id, action: "rappel", jours: Math.round((AUTO - age) / JOUR) });
       }
       await db.rpc("alerte_finie", { p_genre: "virement_rate", p_ref: p.id });
     } catch (e) {
