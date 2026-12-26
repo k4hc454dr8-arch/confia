@@ -1,15 +1,15 @@
-# À mettre dans un dépôt PRIVÉ à part (confia-sauvegardes), jamais dans le dépôt public de Confia.
-# Chaque nuit vers 3 h (heure de Paris) : copie chiffrée de la base et des documents. Un échec envoie un email de GitHub.
+# Chaque nuit vers 3 h (heure de Paris) : copie complète et chiffrée de Confia, relue aussitôt. Un échec envoie un email de GitHub.
 name: Copie de la nuit
 on:
   schedule: [{ cron: "17 2 * * *" }]
   workflow_dispatch:
+  push: { paths: [.github/workflows/nuit.yml] }
 permissions: { contents: write }
 concurrency: copie
 jobs:
   copie:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Ce dépôt doit être privé
@@ -17,21 +17,29 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
       - name: Outils de la même version que la base (17)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q postgresql-common gnupg
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -q postgresql-client-17
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common gnupg >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
           echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
       - name: Copier, chiffrer, relire
         run: python3 sauvegarde.py faire copies
         env:
-          BASE_URL: ${{ secrets.BASE_URL }}
+          MOT_DE_PASSE_DERIVE: "1"
+          BASE_URL: postgres://sauvegarde.bsdmkjthbebklbwfgbph@aws-1-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require
           SUPABASE_URL: https://bsdmkjthbebklbwfgbph.supabase.co
           PHRASE_SECRETE: ${{ secrets.PHRASE_SECRETE }}
-      - name: Ranger la copie, retirer celles de plus de 30 jours (en gardant toujours les 7 dernières)
+      - name: Ranger la copie
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           f=$(ls copies/*.gpg); n=$(basename "$f" .tar.gz.gpg)
           gh release create "$n" "$f" --title "$n" --notes "Copie chiffrée"
-          limite=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          gh release list --limit 200 --json tagName,createdAt | jq -r --arg l "$limite" 'sort_by(.createdAt) | reverse | .[7:][] | select(.createdAt < $l) | .tagName' \
-            | grep '^confia-' | while read -r t; do gh release delete "$t" --cleanup-tag --yes; done || true
+          # numéros (sans nom) des comptes fermés, pour les effacer de nouveau après une restauration
+          cp copies/comptes-fermes.txt comptes-fermes.txt; git add comptes-fermes.txt
+          git diff --cached --quiet || { git -c user.name=copie -c user.email=copie@users.noreply.github.com commit -qm "Comptes fermés"; git pull -q --rebase; git push -q; }
+      - name: Effacer les copies de plus de 30 jours
+        if: always()   # même si la copie de cette nuit a raté ; la toute dernière copie est toujours gardée
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          limite=confia-$(date -u -d '30 days ago' +%Y-%m-%d-%H%M)
+          gh release list --limit 500 --json tagName --jq '.[].tagName' | grep '^confia-' | sort -r | tail -n +2 | awk -v l="$limite" '$0 < l' | while read -r t; do gh release delete "$t" --cleanup-tag --yes; echo "effacée : $t"; done
+          echo "Copies gardées : $(gh release list --limit 500 --json tagName --jq 'length')"
