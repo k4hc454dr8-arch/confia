@@ -49,6 +49,27 @@ Deno.serve(suivi(VERSION, async (req) => {
     else efface += aEffacer.slice(i, i + 100).length;
   }
 
+  // 3. Durées annoncées dans la page Confidentialité : justificatif 1 an, photos et positions des missions 3 ans.
+  const an = (n: number) => new Date(Date.now() - n * 365 * JOUR).toISOString();
+  const { data: docs, error: e3 } = await admin.from("profiles_private").select("id, address_doc_path")
+    .eq("address_status", "ok").not("address_doc_path", "is", null).lt("address_checked_at", an(1)).limit(200);
+  if (e3) throw e3;
+  for (const d of docs ?? []) {
+    const { error } = await admin.storage.from("address-docs").remove([d.address_doc_path]);
+    if (error) { console.error("justificatif", error); rate = true; continue; }
+    await admin.from("profiles_private").update({ address_doc_path: null }).eq("id", d.id);
+  }
+  const { data: vieux, error: e4 } = await admin.from("jobs").select("id, before_path, after_path").not("before_path", "is", null).lt("closed_at", an(3)).limit(200);
+  if (e4) throw e4;
+  for (const j of vieux ?? []) {
+    const { error } = await admin.storage.from("proofs").remove([j.before_path, j.after_path].filter(Boolean) as string[]);
+    if (error) { console.error("preuves", error); rate = true; continue; }
+    await admin.from("jobs").update({ before_path: null, after_path: null }).eq("id", j.id);
+  }
+  const { error: e5 } = await admin.from("jobs").update({ before_lat: null, before_lng: null, after_lat: null, after_lng: null, start_lat: null, start_lng: null, end_lat: null, end_lng: null })
+    .lt("closed_at", an(3)).not("start_lat", "is", null);
+  if (e5) throw e5;
+
   if (!rate) await admin.rpc("tache_ok", { p_nom: "menage" });
   return json({ ok: !rate, inscriptions_perimees: perimees.length, photos_vues: photos.length, photos_effacees: efface });
 }));

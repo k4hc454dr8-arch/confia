@@ -6,7 +6,7 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { identiteDejaPrise, lireIdentite, stripe } from "../_shared/common.ts";
+import { alerter, identiteDejaPrise, lireIdentite, stripe } from "../_shared/common.ts";
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -19,6 +19,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const sha = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).map((b) => b.toString(16).padStart(2, "0")).join("");
 const clean = (x: unknown, max = 80) => String(x ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 
+const ESSAIS_MAX = 5, PAR_CONNEXION = 30, ALERTE_JOUR = 300;
 async function newSession(id: string) {
   const s = await stripe.identity.verificationSessions.create({
     type: "document",
@@ -36,7 +37,7 @@ async function load(b: any) {
   return data;
 }
 
-async function start(b: any) {
+async function start(b: any, ip: string) {
   const f = {
     first_name: clean(b.first_name), last_name: clean(b.last_name), birth_city: clean(b.birth_city), birth_country: clean(b.birth_country),
     email: String(b.email ?? "").toLowerCase().replace(/\s/g, ""), phone: String(b.phone ?? ""), birthdate: String(b.birthdate ?? ""),
@@ -65,6 +66,14 @@ async function start(b: any) {
   if (Math.max(essais[0].count ?? 0, essais[1].count ?? 0) >= 5) {
     return json({ error: "Trop de tentatives aujourd'hui. Réessayez demain." }, 429);
   }
+  // Une même connexion internet ne peut pas ouvrir des centaines d'inscriptions (chaque contrôle d'identité est payant)
+  const ip_hash = ip ? await sha(`${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}|${ip}`) : null;
+  if (ip_hash) {
+    const { count } = await db.from("signups").select("id", { count: "exact", head: true }).eq("ip_hash", ip_hash).gte("created_at", depuis);
+    if ((count ?? 0) >= PAR_CONNEXION) return json({ error: "Trop d'inscriptions depuis cette connexion aujourd'hui. Réessayez demain." }, 429);
+  }
+  const { count: total } = await db.from("signups").select("id", { count: "exact", head: true }).gte("created_at", depuis);
+  if ((total ?? 0) >= ALERTE_JOUR) await alerter("inscriptions", "jour", `Plus de ${ALERTE_JOUR} inscriptions commencées en 24 h : vérifiez que ce ne sont pas des robots.`);
   // Ménage : on ne retire que les inscriptions inachevées de plus de 24 h,
   // pour que les tentatives récentes restent comptées.
   for (const [col, val] of [["email", f.email], ["phone", f.phone]] as [string, string][]) {
@@ -77,7 +86,7 @@ async function start(b: any) {
   const up = await db.storage.from("avatars").upload(path, bytes, { contentType: "image/jpeg" });
   if (up.error) return json({ error: "L'envoi de la photo a échoué, veuillez réessayer." }, 500);
   const avatar_url = db.storage.from("avatars").getPublicUrl(path).data.publicUrl;
-  const { error } = await db.from("signups").insert({ id, token_hash: await sha(token), ...f, avatar_url });
+  const { error } = await db.from("signups").insert({ id, token_hash: await sha(token), ...f, avatar_url, ip_hash });
   if (error) return json({ error: "Enregistrement impossible, veuillez réessayer." }, 500);
   return json({ id, token, url: await newSession(id) });
 }
@@ -137,12 +146,14 @@ Deno.serve(suivi(VERSION, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const b = await req.json();
-    if (b.action === "start") return await start(b);
+    if (b.action === "start") return await start(b, (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim());
     if (b.action === "finish") return await finish(b);
     if (b.action === "complete") return await complete(b);
     if (b.action === "retry") {
       const s = await load(b);
       if (s.status !== "identity") return json({ error: "Inscription déjà terminée." }, 409);
+      if ((s.essais ?? 1) >= ESSAIS_MAX) return json({ error: "Trop de tentatives. Réessayez demain avec une nouvelle inscription." }, 429);
+      await db.from("signups").update({ essais: (s.essais ?? 1) + 1 }).eq("id", s.id);
       return json({ url: await newSession(s.id) });
     }
     return json({ error: "Action inconnue." }, 400);

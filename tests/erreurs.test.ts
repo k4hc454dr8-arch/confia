@@ -127,12 +127,12 @@ t("05d. Contestation gagnée : l'administrateur peut de nouveau décider", async
 for (const [quoi, table, champ] of [["prénom", "profiles", { first_name: "Faux" }], ["initiale", "profiles", { last_initial: "Z" }], ["nom", "profiles_private", { last_name: "Faux" }],
   ["téléphone", "profiles_private", { phone: "+33611111111" }], ["date de naissance", "profiles_private", { birthdate: "2000-01-01" }]] as [string, string, Record<string, string>][])
   t(`06a. Un compte vérifié ne peut plus changer : ${quoi}`, async () => {
-    const u = await B.membre(); await B.api(u, "PATCH", `${table}?id=eq.${u}`, champ);
+    const u = await B.membre(); await B.api(u, "PATCH", `${table}?id=eq.${u}&select=id`, champ);
     const [r] = await sql`select ${sql(Object.keys(champ)[0])}::text v from ${sql(table)} where id = ${u}`; assert(r.v !== Object.values(champ)[0]);
   });
 t("06b. Une nouvelle photo attend l'accord de l'administrateur", async () => {
   const u = await B.membre(), a = await B.membre({ admin: true }), n = `${B.URL_SB}/storage/v1/object/public/avatars/${u}/2.jpg`;
-  await B.api(u, "PATCH", `profiles?id=eq.${u}`, { avatar_url: n });
+  await B.api(u, "PATCH", `profiles?id=eq.${u}&select=id,first_name`, { avatar_url: n });
   const photo = async () => (await sql`select avatar_url from profiles where id = ${u}`)[0].avatar_url;
   assertMatch(await photo(), /1\.jpg$/);
   egal((await B.rpc(u, "photo_decider", { p_user: u, p_ok: true })).ok, false); assertMatch(await photo(), /1\.jpg$/);
@@ -141,12 +141,12 @@ t("06b. Une nouvelle photo attend l'accord de l'administrateur", async () => {
 t("06c. Une photo venant d'un autre site ou d'un autre membre est refusée", async () => {
   const u = await B.membre({ verifie: false }), v = await B.membre();
   for (const x of ["https://pirate.example/x.jpg", `${B.URL_SB}/storage/v1/object/public/avatars/${v}/1.jpg`]) {
-    await B.api(u, "PATCH", `profiles?id=eq.${u}`, { avatar_url: x }); assert((await sql`select avatar_url from profiles where id = ${u}`)[0].avatar_url !== x);
+    await B.api(u, "PATCH", `profiles?id=eq.${u}&select=id,first_name`, { avatar_url: x }); assert((await sql`select avatar_url from profiles where id = ${u}`)[0].avatar_url !== x);
   }
 });
 t("06d. Avant vérification, on peut encore corriger son nom ; après, l'administrateur le peut", async () => {
   const u = await B.membre({ verifie: false }), v = await B.membre(), a = await B.membre({ admin: true });
-  egal((await B.api(u, "PATCH", `profiles?id=eq.${u}`, { first_name: "Zoé" })).d[0].first_name, "Zoé");
+  egal((await B.api(u, "PATCH", `profiles?id=eq.${u}&select=id,first_name`, { first_name: "Zoé" })).d[0].first_name, "Zoé");
   egal((await B.rpc(v, "admin_corriger", { p_user: v, p_first: "Faux", p_last: "Nom", p_phone: "+33622222222" })).ok, false);
   egal((await B.rpc(a, "admin_corriger", { p_user: v, p_first: "Vrai", p_last: "Nom", p_phone: "+33622222222" })).ok, true);
   egal((await sql`select first_name, phone from profiles join profiles_private using (id) where id = ${v}`)[0], { first_name: "Vrai", phone: "+33622222222" } as any);

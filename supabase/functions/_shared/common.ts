@@ -11,6 +11,8 @@ export const LATE_CANCEL_WORKER_SHARE = 0.15; // …dont 15 % reversés à l'int
 export const BAN_HOURS = 48;              // carton jaune : pas de candidature pendant 48 h
 export const NO_SHOW_GRACE_HOURS = 2;     // sans « Commencer » 2 h après la fin du créneau = absence
 export const NOTICE_HOURS = 2;            // carton seulement si la mission était payée au moins 2 h avant le début (sinon : prévenu trop tard)
+export const RETARD_MIN = 15;              // le demandeur peut dire « il n'est pas venu » 15 min après le début
+export const ABANDON_HOURS = 72;          // commencée, jamais terminée, personne ne répond : l'équipe tranche après 72 h
 export const CODE_GRACE_HOURS = 2;        // le code reste accepté 2 h après la fin du créneau
 export const RED_CARD_AFTER = 2;          // 2 cartons jaunes = carton rouge (exclusion définitive)
 
@@ -74,15 +76,6 @@ export const alerteFinie = (genre: string, ref: string | number) => admin.rpc("a
 export const eur = (c: number) => (c / 100).toFixed(2).replace(".", ",") + " €";
 // Le paiement est arrivé assez tôt pour que l'intervenant ait pu s'organiser
 export const prevenuATemps = (job: any, slotStart: number) => !!job.paid_at && slotStart - Date.parse(job.paid_at) >= NOTICE_HOURS * 3600_000;
-const banqueEnCours = (job: any) => {
-  if (job.banque === "ouverte") throw new HttpError(409, "La banque n'a pas encore tranché la contestation : attendez sa réponse.");
-};
-
-async function loadJob(jobId: number) {
-  const { data: job, error } = await admin.from("jobs").select("*").eq("id", jobId).single();
-  if (error || !job) throw new HttpError(404, "Mission introuvable.");
-  return job;
-}
 
 async function workerAccount(workerId: string) {
   const { data } = await admin.from("profiles_private").select("stripe_account_id").eq("id", workerId).single();
@@ -90,66 +83,47 @@ async function workerAccount(workerId: string) {
   return data.stripe_account_id as string;
 }
 
-async function finish(job: any, status: string, extra: Record<string, unknown> = {}) {
-  // mise à jour conditionnelle : évite de payer deux fois si deux appels arrivent en même temps
-  const { data } = await admin.from("jobs")
-    .update({ status, closed_at: new Date().toISOString(), ...extra })
-    .eq("id", job.id).in("status", ["paid", "in_review", "disputed"]).select("id");
-  if (!data?.length) throw new HttpError(409, "Mission déjà clôturée.");
-  await admin.from("missions").update({ status: "closed" }).eq("id", job.mission_id);
-}
+export type Decision = "release" | "refund" | "split";
+const SUITE = { release: "released", refund: "refunded", split: "split" } as const;
+const refus = (e: any) => e?.statusCode >= 400 && e.statusCode < 500 && ![409, 429].includes(e.statusCode); // Stripe a dit non : rien n'a bougé
 
-// Verse à l'intervenant : prix − commission 15 %
-export async function releaseToWorker(jobId: number) {
-  const job = await loadJob(jobId);
-  if (!["paid", "in_review", "disputed"].includes(job.status)) throw new HttpError(409, "Paiement impossible dans cet état.");
-  banqueEnCours(job);
-  const destination = await workerAccount(job.worker);
-  const transfer = await stripe.transfers.create({
-    amount: job.price_cents - job.fee_cents,
-    currency: "eur",
-    destination,
-    source_transaction: job.charge_id,
-    transfer_group: `job_${job.id}`,
-  }, { idempotencyKey: `release_${job.id}` });
-  await finish(job, "released", { transfer_id: transfer.id });
-  const { data: p } = await admin.from("profiles").select("missions_done").eq("id", job.worker).single();
-  await admin.from("profiles").update({ missions_done: (p?.missions_done ?? 0) + 1 }).eq("id", job.worker);
-  return transfer.id;
-}
-
-// Rembourse le demandeur en totalité
-export async function refundRequester(jobId: number) {
-  const job = await loadJob(jobId);
-  if (!["paid", "in_review", "disputed"].includes(job.status)) throw new HttpError(409, "Mission déjà clôturée.");
-  banqueEnCours(job);
-  const refund = await stripe.refunds.create({ payment_intent: job.payment_intent_id },
-    { idempotencyKey: `refund_${job.id}` });
-  await finish(job, "refunded", { refund_id: refund.id });
-  return refund.id;
-}
-
-// Partage 50/50 : moitié remboursée au demandeur, moitié (moins commission) à l'intervenant
-export async function splitHalf(jobId: number) {
-  const job = await loadJob(jobId);
-  if (!["paid", "in_review", "disputed"].includes(job.status)) throw new HttpError(409, "Mission déjà clôturée.");
-  banqueEnCours(job);
-  const half = Math.floor(job.price_cents / 2);
-  const destination = await workerAccount(job.worker);
-  const refund = await stripe.refunds.create({ payment_intent: job.payment_intent_id, amount: half },
-    { idempotencyKey: `split_refund_${job.id}` });
-  const transfer = await stripe.transfers.create({
-    amount: half - Math.round(half * 0.15), currency: "eur", destination,
-    source_transaction: job.charge_id, transfer_group: `job_${job.id}`,
-  }, { idempotencyKey: `split_transfer_${job.id}` });
-  await finish(job, "split", { refund_id: refund.id, transfer_id: transfer.id });
+// Le seul endroit où l'argent bloqué bouge. La décision est réservée dans la base AVANT d'appeler Stripe :
+// deux personnes ne peuvent pas décider deux choses différentes, et une décision interrompue ne peut que se terminer.
+// `etats` : dans quels états cette demande est permise. Peut être rappelée sans risque.
+export async function reglerMission(jobId: number, d: Decision, etats: string[]) {
+  const r = sur(await admin.rpc("decider", { p_job: jobId, p_decision: d, p_etats: etats })) as string;
+  if (r === "banque") throw new HttpError(409, "La banque n'a pas encore tranché la contestation : attendez sa réponse.");
+  if (r === "autre") throw new HttpError(409, "Une autre décision est déjà en cours pour cette mission : elle doit d'abord se terminer.");
+  if (r !== "ok") throw new HttpError(409, "Mission déjà clôturée, ou en litige.");
+  const job: any = sur(await admin.from("jobs").select("*").eq("id", jobId).single());
+  const moitie = Math.floor(job.price_cents / 2);
+  let refund: string | null = null, transfer: string | null = null;
+  try {
+    const destination = d === "refund" ? "" : await workerAccount(job.worker);
+    if (d !== "release") {
+      try {
+        refund = (await stripe.refunds.create({ payment_intent: job.payment_intent_id, ...(d === "split" ? { amount: moitie } : {}) },
+          { idempotencyKey: `${d === "split" ? "split_refund" : "refund"}_${job.id}` })).id;
+      } catch (e: any) { if (d !== "refund" || e?.code !== "charge_already_refunded") throw e; refund = "deja-rembourse"; }
+    }
+    if (d !== "refund") transfer = (await stripe.transfers.create({
+      amount: d === "split" ? moitie - Math.round(moitie * 0.15) : job.price_cents - job.fee_cents, currency: "eur", destination,
+      source_transaction: job.charge_id, transfer_group: `job_${job.id}`,
+    }, { idempotencyKey: `${d === "split" ? "split_transfer" : "release"}_${job.id}` })).id;
+  } catch (e) {
+    // rien n'est parti et Stripe a refusé : une autre décision redevient possible. Sinon release-due la terminera.
+    if (!refund && (e instanceof HttpError || refus(e))) sur(await admin.rpc("decision_annulee", { p_job: jobId, p_decision: d }));
+    throw e;
+  }
+  const clos = sur(await admin.rpc("cloturer", { p_job: jobId, p_status: SUITE[d], p_refund: refund, p_transfer: transfer }));
+  // le même règlement lancé deux fois en même temps : Stripe n'a payé qu'une fois, et l'autre a déjà tout noté
+  if (!clos && (sur(await admin.from("jobs").select("status").eq("id", jobId).single()) as any).status !== SUITE[d]) throw new HttpError(409, "Mission déjà clôturée.");
 }
 
 export async function openDispute(jobId: number, reason: string, openedBy: string | null) {
-  // seulement si l'argent est encore bloqué : une mission déjà payée ou remboursée ne peut pas redevenir un litige
-  const ok = sur(await admin.from("jobs").update({ status: "disputed" }).eq("id", jobId).in("status", ["paid", "in_review"]).select("id"));
-  if (!ok?.length) throw new HttpError(409, "Mission déjà clôturée.");
-  sur(await admin.from("disputes").insert({ job_id: jobId, reason, opened_by: openedBy }));
+  // seulement si l'argent est encore bloqué et qu'aucun paiement n'est en train de partir
+  const ok = sur(await admin.rpc("ouvrir_litige", { p_job: jobId, p_reason: reason, p_by: openedBy }));
+  if (!ok) throw new HttpError(409, "Mission déjà clôturée.");
 }
 
 // Carton jaune : pas de candidature pendant BAN_HOURS. Au 2e en 12 mois : carton rouge = exclusion.
@@ -215,7 +189,7 @@ export async function identiteDejaPrise(hash: string | null, sauf?: string) {
   if (!hash) return false;
   let q = admin.from("profiles_private").select("id").eq("identity_hash", hash);
   if (sauf) q = q.neq("id", sauf);
-  return !!sur(await q.limit(1))?.length || !!sur(await admin.from("closed_identities").select("identity_hash").eq("identity_hash", hash).limit(1))?.length;
+  return !!sur(await q.limit(1))?.length || !!sur(await admin.rpc("identite_bloquee", { p_hash: hash }));
 }
 
 // Applique le résultat d'une vérification d'identité Stripe (appelé par le webhook ET par l'appli au retour)

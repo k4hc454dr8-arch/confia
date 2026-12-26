@@ -617,7 +617,10 @@ html body{background:var(--field)}
 /* On ne touche qu'à l'empilement : la position d'origine est conservée */
 nav{z-index:30}
 #combulle{z-index:40}
-.sheet,#toast,.cbar{z-index:35}
+.sheet,.cbar{z-index:35}
+/* une fenêtre ouverte passe devant la barre du bas et la bulle : sinon ses derniers boutons sont cachés */
+.ov{z-index:45}
+#toast{z-index:50}
 /* Le voile du changement de page : au-dessus de tout, mais il ne bloque rien */
 #voile{position:fixed;inset:0;z-index:60;pointer-events:none;background:#fff;opacity:0}
 

@@ -25,7 +25,7 @@ for (const [k, v] of Object.entries({
 export const S = {
   sessions: new Map<string, any>(), paiements: new Map<string, any>(), identites: new Map<string, any>(),
   remboursements: [] as any[], virements: [] as any[], payouts: new Map<string, any[]>(), mouvements: new Map<string, any[]>(), soldes: new Map<string, number>(),
-  autoPayouts: [] as any[], idem: new Map<string, any>(), panne: null as RegExp | null, lenteur: 0, n: 0,
+  autoPayouts: [] as any[], restreints: new Set<string>(), idem: new Map<string, any>(), panne: null as RegExp | null, lenteur: 0, n: 0,
 };
 const err = (m: string, code = "", s = 400) => new Response(JSON.stringify({ error: { type: "invalid_request_error", code, message: m } }), { status: s, headers: { "Content-Type": "application/json" } });
 const ok = (b: unknown) => new Response(JSON.stringify(b), { headers: { "Content-Type": "application/json", "request-id": "r" } });
@@ -49,13 +49,15 @@ async function fauxStripe(req: Request): Promise<Response> {
     return ok(s);
   }
   if ((m = p.match(/^payment_intents\/(\w+)$/))) return ok(S.paiements.get(m[1]));
+  if ((m = p.match(/core\/accounts\/(\w+)$/))) return ok({ id: m[1], configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: S.restreints.has(m[1]) ? "restricted" : "active" } } } } } });
+  if (p === "identity/verification_sessions") { const r = { id: id("vs"), status: "requires_input", url: "https://verify.stripe.com/x", metadata: {} }; S.identites.set(r.id, r); return rend(r); }
   if (p === "refunds") {
     const pi = S.paiements.get(f.get("payment_intent")!), reste = pi.amount - pi.rendu, a = f.has("amount") ? Number(f.get("amount")) : reste;
     if (!reste) return err("Charge has already been refunded.", "charge_already_refunded");
     if (a > reste) return err("Refund amount is greater than unrefunded amount");
     pi.rendu += a; const r = { id: id("re"), object: "refund", amount: a, payment_intent: pi.id }; S.remboursements.push(r); return rend(r);
   }
-  if (p === "transfers") { const r = { id: id("tr"), object: "transfer", amount: Number(f.get("amount")), destination: f.get("destination") }; S.virements.push(r); return rend(r); }
+  if (p === "transfers") { const r = { id: id("tr"), object: "transfer", amount: Number(f.get("amount")), destination: f.get("destination"), groupe: f.get("transfer_group") }; S.virements.push(r); return rend(r); }
   if ((m = p.match(/^identity\/verification_sessions\/(\w+)$/))) {
     const v = S.identites.get(m[1]), voir = u.search.includes("verified_outputs") || u.search.includes("expand");
     if (voir && v.cleSansDroit) return err("This key may not read verified_outputs", "", 403);
@@ -91,13 +93,16 @@ globalThis.fetch = (async (i: any, init?: any) => {
   }
   const m = u.pathname.match(/^\/storage\/v1\/object\/(list\/)?([\w-]+)\/?(.*)$/);
   if (m?.[1]) { const b = await r.json(); return ok([...fichiers].filter((x) => x.startsWith(`${m[2]}/${b.prefix}`)).map((x) => ({ name: x.split("/").pop() }))); }
+  if (m && r.method === "DELETE") { const b = await r.json(); for (const x of b.prefixes) fichiers.delete(`${m[2]}/${x}`); return ok([]); }
   if (m && r.method === "POST") { fichiers.add(`${m[2]}/${m[3]}`); return ok({ Key: `${m[2]}/${m[3]}`, path: m[3] }); }
   throw new Error("Appel Supabase non prévu par le banc : " + r.method + " " + u.pathname);
 }) as typeof fetch;
 
 // ───────── Appeler une fonction du serveur ─────────
 const F = new Map<string, (r: Request) => Promise<Response>>();
-async function fonction(nom: string) {
+let file: Promise<unknown> = Promise.resolve(); // une seule fonction chargée à la fois
+const fonction = (nom: string) => { const p = file.then(() => charger(nom)); file = p.catch(() => {}); return p; };
+async function charger(nom: string) {
   if (!F.has(nom)) {
     let h: any; const avant = Deno.serve; (Deno as any).serve = (x: any) => { h = x; return {}; };
     try { await import(`file://${PROJET}/supabase/functions/${nom}/index.ts`); } finally { (Deno as any).serve = avant; }
@@ -105,10 +110,10 @@ async function fonction(nom: string) {
   }
   return F.get(nom)!;
 }
-export async function appel(nom: string, body: unknown, qui?: string, methode = "POST") {
+export async function appel(nom: string, body: unknown, qui?: string, methode = "POST", entetes: Record<string, string> = {}) {
   const [{ value }] = await sql`select value from app_config where key = 'cron_secret'`;
   const r = await (await fonction(nom))(new Request(`${URL_SB}/functions/v1/${nom}`, {
-    method: methode, headers: { "Content-Type": "application/json", ...(qui ? { Authorization: `Bearer ${await jwt({ sub: qui, role: "authenticated" })}` } : { "x-cron-secret": value }) },
+    method: methode, headers: { "Content-Type": "application/json", ...entetes, ...(qui ? { Authorization: `Bearer ${await jwt({ sub: qui, role: "authenticated" })}` } : { "x-cron-secret": value }) },
     body: methode === "POST" ? JSON.stringify(body) : undefined }));
   const t = await r.text(); let d: any = t; try { d = JSON.parse(t); } catch { /* texte */ }
   return { status: r.status, d, headers: r.headers };
@@ -137,7 +142,7 @@ export async function api(qui: string | null, methode: string, chemin: string, b
 }
 export const rpc = (qui: string | null, f: string, b: unknown = {}) => api(qui, "POST", `rpc/${f}`, b);
 
-let tel = 10000000;
+let tel = 10000000 + Math.floor((Date.now() / 10) % 8e7);
 export async function membre(o: { adresse?: string; verifie?: boolean; prenom?: string; admin?: boolean } = {}) {
   const [{ id: u }] = await sql`insert into auth.users(email, email_confirmed_at) values (${crypto.randomUUID() + "@x.fr"}, now()) returning id`;
   await sql`update profiles set first_name = ${o.prenom ?? "Alex"}, last_initial = 'D', id_verified = ${o.verifie ?? true}, is_admin = ${o.admin ?? false},

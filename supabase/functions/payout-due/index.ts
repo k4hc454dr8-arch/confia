@@ -24,6 +24,15 @@ async function stripe(account: string, method: string, path: string, form?: Reco
   return d;
 }
 
+async function peutRecevoir(account: string): Promise<boolean | null> {
+  try {
+    const r = await fetch(`https://api.stripe.com/v2/core/accounts/${account}?include[0]=configuration.recipient`, { headers: { Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive" } });
+    if (!r.ok) return null;
+    const s = (await r.json())?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status;
+    return s ? s === "active" : null; // réponse inattendue : on ne change rien
+  } catch { return null; }
+}
+
 const notify = (type: string, id: string, extra: Record<string, unknown> = {}) =>
   db.from("app_config").select("value").eq("key", "cron_secret").single().then(({ data }) =>
     fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/notify`, {
@@ -69,6 +78,9 @@ Deno.serve(suivi(VERSION, async (req) => {
 
   for (const p of gens ?? []) {
     try {
+      // Stripe peut désactiver un compte après coup : sans ce contrôle, l'intervenant accepterait des missions sans pouvoir être payé
+      const actif = await peutRecevoir(p.stripe_account_id!);
+      if (actif !== null && actif !== !!p.payouts_enabled) { p.payouts_enabled = actif; if (!body.dry) await db.from("profiles_private").update({ payouts_enabled: actif }).eq("id", p.id); }
       const b = await stripe(p.stripe_account_id!, "GET", "balance");
       const dispo = eur(b.available), attente = eur(b.pending);
       if (dispo + attente <= 0) continue;

@@ -10,6 +10,13 @@ ck('09. les consignes préviennent : ni code ni clé', "un code d'entrée ni l'e
 ck('11. un candidat retiré ou écarté automatiquement peut se représenter', "o.status === 'withdrawn' || (o.status === 'refused' && o.auto_refused)" in app)
 ck('12. le code reste affiché 2 h après le créneau', "codeOuvert(j) && j.validation === 'code'" in app and 'pendant le créneau' not in app)
 ck('15. les alertes sont affichées en modération', "'alertes_liste'" in app and 'data-a="alerteFermer"' in app)
+# audit 2 (26/12/2026)
+css = (R / 'web/style.css').read_text(encoding='utf8')
+ck('01. l\'administrateur a le bouton « Exclure » avec une raison', 'data-a="exclure"' in app and "'compte_exclure'" in app)
+ck('04. l\'appli lit son propre profil par mon_profil', "rpc('mon_profil')" in app and "from('profiles').select('*')" not in app)
+ck('06. le demandeur a le bouton « L\'intervenant n\'est pas venu »', 'data-a="absent"' in app)
+ck('16. on peut corriger une adresse, et une demande sans adresse n\'est pas publiée', 'data-a="adresse"' in app and 'if (eAd)' in app)
+ck('fenêtres : devant la barre du bas', '.ov{z-index:45}' in css)
 # Chaque bouton doit avoir son action
 actions = set(re.findall(r'data-a="(\w+)"', app)); corps = app[app.index('const A = {'):]
 for a in sorted(x for x in actions if not re.search(r'(^|[\s,{])(async )?' + x + r'\s*[(:]', corps, re.M)): ck(f'le bouton « {a} » a une action', False)

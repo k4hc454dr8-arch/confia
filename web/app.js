@@ -45,13 +45,31 @@ const verdict = (j, worker) => {
   return `<div class="ask"><b>Décision de l'équipe Confia</b><br>${j.status === 'refunded' ? (worker ? 'Le demandeur a été remboursé. Vous ne recevez rien pour cette mission.' : `Vous êtes remboursé de <b>${eur(j.price_cents)}</b> ${CARTE}.`)
     : worker ? `Montant partagé en deux : <b>${eur(own)}</b> ajoutés à votre porte-monnaie.` : `Montant partagé en deux : <b>${eur(half)}</b> vous sont remboursés ${CARTE}.`}</div>`;
 };
-const rateBtn = (j, p) => !['released','split'].includes(j.status) ? '' : S.myReviews?.[j.id] ? `<p class="tiny">Vous avez noté ${nm(p)} : ${'★'.repeat(S.myReviews[j.id])}</p>` : `<button class="btn alt" data-a="review" data-x="${j.id}" data-k="${nm(p)}">Noter ${nm(p)}</button>`;
+const rateBtn = (j, p) => !(['released','split','refunded'].includes(j.status) || (j.cancel_reason === 'no_show' && j.requester === S.session?.user.id)) ? '' : S.myReviews?.[j.id] ? `<p class="tiny">Vous avez noté ${nm(p)} : ${'★'.repeat(S.myReviews[j.id])}</p>` : `<button class="btn alt" data-a="review" data-x="${j.id}" data-k="${nm(p)}">Noter ${nm(p)}</button>`;
 const ficheLink = p => { FICHES.push(p); return `<button class="tiny" style="all:unset;color:var(--mint-d,#0a7);font-size:13px;cursor:pointer;display:block;margin-top:2px" data-a="fiche" data-x="${FICHES.length - 1}">Voir sa fiche ›</button>`; };
 const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
 const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial || '')}.`;
 const dt = d => new Date(d).toLocaleString('fr-FR', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 const hm = d => new Date(d).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
 const slot = m => `${dt(m.slot_start)} – ${hm(m.slot_end)}`;
+// Pourquoi une mission a été annulée, vu de chaque côté
+const POURQUOI = {
+  demandeur: { intervenant_exclu: "L'intervenant n'est plus sur Confia. Ne lui ouvrez pas.", justificatif_refuse: "Le justificatif de l'intervenant n'est plus valable.", demandeur_exclu: "Annulée par l'équipe Confia.", non_paye: "Annulée : vous n'avez pas payé à temps." },
+  intervenant: { intervenant_exclu: "Annulée par l'équipe Confia.", justificatif_refuse: "Annulée : votre justificatif de domicile a été refusé. Aucun carton.", demandeur_exclu: "Annulée par l'équipe Confia. Ne vous déplacez pas. Aucun carton.", non_paye: "Le demandeur n'a pas payé à temps. Ne vous déplacez pas." },
+};
+// Absence signalée : 2 h pour répondre, et jamais avant la fin du créneau
+const finAbsence = j => Math.max(Date.parse(j.absence_signalee_at) + 2 * 3600000, Date.parse(j.missions.slot_end));
+// Ce que le demandeur peut faire tant que l'intervenant n'a pas commencé
+const avantDebut = j => {
+  if (!['awaiting_payment','paid'].includes(j.status) || j.started_at || over(j)) return '';
+  const debut = Date.parse(j.missions.slot_start), now = Date.now(), paye = j.status === 'paid';
+  if (paye && j.before_path) return `<p class="tiny">${nm(j.worker_p)} est sur place : la première photo est envoyée.</p>`;
+  if (paye && j.absence_signalee_at) return `<div class="ask"><b>Absence signalée à ${hm(j.absence_signalee_at)}</b><p class="tiny">${nm(j.worker_p)} est prévenu. Sans réponse de sa part, vous êtes remboursé en totalité vers ${hm(finAbsence(j))}.</p></div>`;
+  if (paye && now >= debut) return now < debut + 15 * 60000 ? `<p class="tiny">${nm(j.worker_p)} n'a pas encore signalé son arrivée. Si personne ne vient, un bouton apparaîtra ici à ${hm(debut + 15 * 60000)}.</p>`
+    : `<button class="btn red" data-a="absent" data-x="${j.id}">L'intervenant n'est pas venu</button><p class="tiny">Vous serez remboursé en totalité.</p>`;
+  return `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${paye && debut - now < 24 * 3600000 ? 1 : ''}">Annuler la mission</button><button class="btn alt" data-a="adresse" data-x="${j.mission_id}" data-k="${esc(j.missions.city)}">Corriger l'adresse</button>`;
+};
+const peutSignaler = j => !!(j.started_at || j.before_path) || Date.now() >= Date.parse(j.missions.slot_start);
 const over = j => Date.now() > Date.parse(j.missions.slot_end);
 const codeOuvert = j => Date.now() <= Date.parse(j.missions.slot_end) + 2 * 3600000; // le code reste valable 2 h après le créneau
 const left = d => { const ms = Date.parse(d) - Date.now(); if (ms <= 0) return 'délai dépassé'; const h = Math.floor(ms/3600000), mn = Math.floor(ms%3600000/60000); return `${h} h ${String(mn).padStart(2,'0')}`; };
@@ -162,7 +180,7 @@ async function loadMe() {
   if (!S.session) { S.me = S.priv = null; return; }
   const uid = S.session.user.id;
   const [a, b, c] = await Promise.all([
-    sb.from('profiles').select('*').eq('id', uid).single(),
+    sb.rpc('mon_profil').single(),
     sb.from('profiles_private').select('*').eq('id', uid).single(),
     sb.from('community_profiles').select('*').eq('user_id', uid).maybeSingle(),
   ]);
@@ -234,7 +252,7 @@ V.accueil = async () => {
 
 V.missions = async () => {
   let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz)')
-    .eq('status', 'open').gt('slot_end', new Date().toISOString()).order('slot_start').limit(100);
+    .eq('status', 'open').gt('slot_start', new Date().toISOString()).order('slot_start').limit(100);
   const grp = GROUPS.find(g => g[0] === S.filter); if (grp) q = q.in('category', [...grp[1].map(c => c[0]), ...(OLD[grp[0]] || [])]);
   const { data: list = [] } = await q;
   // même jour : les demandeurs qui ont le plus de points d'abord
@@ -274,8 +292,8 @@ V.mission = async id => {
   const pourMoi = resa && m.wanted_worker === S.session?.user.id;
   if (mine) action = `<a class="btn alt" href="#suivi">Voir les candidatures</a>`;
   else if (m.status !== 'open') action = `<p class="card">Cette mission est déjà attribuée.</p>`;
-  else if (S.me?.excluded) action = `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
-  else if (S.me?.banned_until && Date.parse(S.me.banned_until) > Date.now()) action = `<div class="lock"><h3>🟨 Carton jaune</h3><p class="mut">Suite à une annulation de dernière minute ou une absence, vous pourrez proposer vos services à nouveau le ${dt(S.me.banned_until)}.</p></div>`;
+  else if (S.me?.excluded) action = `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Votre compte est exclu de Confia. Vous n'êtes pas d'accord ? Écrivez à contact@service-confia.com.</p></div>`;
+  else if (S.me?.banned_until && Date.parse(S.me.banned_until) > Date.now()) action = `<div class="lock"><h3>🟨 Carton jaune</h3><p class="mut">Vous pourrez proposer vos services à nouveau le ${dt(S.me.banned_until)}.</p></div>`;
   else if (!S.session || !isVerified()) action = postuler;
   else {
     const [{ data: o }, { data: busy }] = await Promise.all([
@@ -795,9 +813,9 @@ V.aide = async () => `<a class="back" href="#${S.session ? 'profil' : 'missions'
   <div class="card"><h3>Prix et commission</h3><p>Le demandeur fixe le prix de la mission. Confia prélève une commission de <b>${COM} %</b> sur ce prix, et l'intervenant reçoit le reste.</p>
   <p class="tiny">Exemple : le demandeur paie ${eur(8000)}, Confia garde ${eur(8000 - net(8000))}, l'intervenant reçoit ${eur(net(8000))}. Les prix affichés à l'intervenant sont toujours ceux qu'il reçoit, commission déjà retirée.</p></div>
   <div class="card"><h3>Paiement</h3><p>Le demandeur paie quand il accepte un intervenant. L'argent reste bloqué, puis il arrive dans le porte-monnaie de l'intervenant une fois la mission validée. L'intervenant le vire quand il veut sur son compte bancaire : virement classique gratuit, ou virement instantané avec 1 % de frais, affichés avant de valider.</p></div>
-  <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
+  <div class="card"><h3>Validation</h3><p>Selon la mission, l'intervenant envoie des photos avant / après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 h pour valider ou signaler un problème. Sans réponse, l'intervenant est payé, sauf si une photo a été prise à plus de 500 m de l'adresse ou sans position, ou si la mission a duré à peine quelques minutes : dans ce cas, le demandeur doit répondre, ou Confia décide.</p></div>
   <div class="card"><h3>Points et classement</h3><p>À date égale, les demandes des personnes qui ont le plus de points s'affichent en premier. Le demandeur voit aussi en premier les candidats qui ont le plus de points. La note en étoiles reste toujours affichée.</p>${SCORE_RULES}</div>
-  <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune en 12 mois, le compte est exclu. Pas de carton si la mission a été payée moins de 2 h avant le début.</p></div>
+  <div class="card"><h3>Annulation</h3><p><b>Demandeur :</b> moins de 24 h avant le début, 30 % du prix sont retenus, dont la moitié pour l'intervenant. Si personne n'est venu, touchez « L'intervenant n'est pas venu » 15 minutes après l'heure : vous êtes remboursé en totalité.</p><p><b>Intervenant :</b> moins de 24 h avant le début, ou en cas d'absence, un carton jaune et 48 h sans pouvoir postuler. Au 2e carton jaune en 12 mois, le compte est exclu. Pas de carton si la mission a été payée moins de 2 h avant le début.</p></div>
   <p class="tiny" style="margin-top:16px"><a href="#cgu">Conditions d'utilisation</a> · <a href="#confidentialite">Confidentialité</a> · <a href="#mentions">Mentions légales</a></p>
   <p class="tiny">Avatars : Pablo Stanley, Zoish, Lisa Wischofsky, Draftbit et Ashley Seo (CC BY 4.0 pour ces trois derniers), avec DiceBear.</p>`;
 
@@ -808,7 +826,7 @@ const ADR = '<span class="todo">adresse à publier à la création de l\'entrepr
 const MAIL = '<a href="mailto:contact@service-confia.com">contact@service-confia.com</a>';
 const TEST = '<div class="card" style="border:2px solid #d9a93a"><b>Application en test</b><p style="margin:6px 0 0">Confia n\'est pas ouverte au public. Seuls des comptes de test l\'utilisent, et aucun paiement réel n\'y est effectué. Les informations d\'immatriculation seront publiées à la création de l\'entreprise.</p></div>';
 const legalNav = cur => `<p class="tiny lnav">${[['cgu', 'Conditions'], ['confidentialite', 'Confidentialité'], ['mentions', 'Mentions légales']].map(([h, t]) => h === cur ? `<b>${t}</b>` : `<a href="#${h}">${t}</a>`).join(' · ')}</p>`;
-const legalHead = (t, cur) => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>${t}</h2>${legalNav(cur)}<p class="tiny mut">Dernière mise à jour : 23 décembre 2026.</p>`;
+const legalHead = (t, cur) => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>${t}</h2>${legalNav(cur)}<p class="tiny mut">Dernière mise à jour : 26 décembre 2026.</p>`;
 
 V.mentions = async () => `${legalHead('Mentions légales', 'mentions')}
 
@@ -835,7 +853,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <div class="card"><h3>Ce que nous enregistrons</h3>
 <p><b>Votre compte</b> — prénom, nom, email, téléphone, date et lieu de naissance, photo de profil, adresse du domicile, mot de passe (sous forme chiffrée, illisible même par nous).</p>
 <p><b>Vos missions</b> — titre, description, catégorie, adresse, créneau, prix, photos avant et après, codes de validation, notes et avis.</p>
-<p><b>Votre position</b> — au moment où l'intervenant commence et termine une mission, pour prouver qu'il était bien sur place. Votre position n'est jamais suivie en dehors de ces moments.</p>
+<p><b>Votre position</b> — celle de l'intervenant, de 10 minutes avant le début jusqu'à la fin de la mission, visible en direct par le demandeur puis effacée. Seules restent celles du début, de la fin et des photos, pour prouver qu'il était bien sur place. Votre position n'est jamais suivie en dehors de ces moments.</p>
 <p><b>Vos paiements</b> — montants, dates, état des virements. Votre numéro de carte bancaire et votre IBAN ne passent pas par Confia : ils sont saisis directement chez Stripe, qui est notre prestataire de paiement, et nous ne les voyons jamais.</p>
 <p><b>La communauté</b> — pseudo, avatar, ville, centres d'intérêt, messages publics, messages privés, amis.</p>
 <p><b>Votre identité</b> — la pièce d'identité et le selfie sont vérifiés par Stripe Identity et ne sont pas conservés par Confia. Le justificatif de domicile est enregistré le temps de la vérification.</p>
@@ -846,7 +864,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <p><b>Parce que c'est notre intérêt légitime</b> — assurer la sécurité du service, empêcher les fraudes et les abus, modérer les contenus, améliorer l'application.</p>
 <p><b>Parce que vous l'avez accepté</b> — le partage de votre position et les notifications sur votre téléphone. Vous pouvez les refuser ou les retirer à tout moment, dans les réglages de votre téléphone.</p></div>
 <div class="card"><h3>Qui peut les voir</h3>
-<p><b>Les autres membres</b> — ils voient votre prénom, l'initiale de votre nom, votre photo, votre note, vos badges de vérification et vos points. Ils ne voient jamais votre email, votre téléphone, ni votre nom complet. Votre adresse exacte n'est transmise qu'à l'intervenant retenu, une fois la mission payée.</p>
+<p><b>Les autres membres</b> — ils voient votre prénom, l'initiale de votre nom, votre photo, votre note, vos badges de vérification et vos points. Ils ne voient jamais votre email, votre téléphone, ni votre nom complet. Votre adresse exacte n'est transmise qu'à l'intervenant retenu, une fois la mission payée, et il ne la voit plus une fois la mission terminée.</p>
 <p><b>L'équipe Confia</b> — l'administrateur et les aidants qu'il désigne peuvent lire les signalements et les messages envoyés à « Mon Confia ».</p>
 <p><b>Nos prestataires</b> — Supabase (hébergement, Irlande), Stripe (paiements et vérification d'identité, Irlande), Resend (emails, États-Unis), Anthropic (ConfiaBot, États-Unis), GitHub (hébergement du site, États-Unis), Apple, Google et Mozilla (notifications sur le téléphone).</p>
 <p><b>Les autorités</b> — l'administration fiscale, sur demande ou au titre des obligations déclaratives, et la justice ou la police sur réquisition.</p>
@@ -865,7 +883,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <div class="card"><h3>Vos droits</h3><p>Vous pouvez demander à voir vos données, à les corriger, à les effacer, à les récupérer dans un fichier, à limiter leur utilisation, ou vous opposer à certains traitements. Vous pouvez aussi donner des instructions sur ce qu'il advient de vos données après votre décès.</p>
 <p>Écrivez à ${MAIL}. Nous répondons sous un mois. Une pièce d'identité peut vous être demandée en cas de doute.</p>
 <p>Certaines données ne peuvent pas être effacées tant que la loi nous oblige à les garder, par exemple les factures.</p>
-<p><b>Fermer votre compte.</b> Vous pouvez le faire vous-même, à tout moment, en bas de la page <b>Mon profil</b>. Vos nom, téléphone, date et lieu de naissance, adresse, justificatif de domicile, photo, pseudo, messages privés et amis sont effacés immédiatement. La fermeture est refusée tant qu'une demande, une candidature ou une mission est en cours, pour protéger l'autre personne. Si un carton vous a été attribué, nous conservons une empreinte chiffrée de votre identité, sans votre nom, uniquement pour empêcher la création d'un nouveau compte.</p>
+<p><b>Fermer votre compte.</b> Vous pouvez le faire vous-même, à tout moment, en bas de la page <b>Mon profil</b>. Vos nom, téléphone, date et lieu de naissance, adresse, justificatif de domicile, photo, pseudo, messages privés et amis sont effacés immédiatement. La fermeture est refusée tant qu'une demande, une candidature ou une mission est en cours, pour protéger l'autre personne. Si un carton vous a été attribué, nous conservons une empreinte chiffrée de votre identité, sans votre nom, uniquement pour empêcher la création d'un nouveau compte tant que ce carton compte (12 mois), ou sans limite en cas d'exclusion.</p>
 <p>Si notre réponse ne vous convient pas, vous pouvez saisir la CNIL, 3 place de Fontenoy, 75007 Paris, ou cnil.fr.</p></div>
 <div class="card"><h3>Cookies</h3><p>Confia n'utilise aucun cookie publicitaire et ne mesure pas votre audience. L'application garde seulement sur votre téléphone ce qu'il faut pour vous maintenir connecté. Ces éléments sont indispensables au fonctionnement du service et ne nécessitent pas votre consentement.</p></div>
 <div class="card"><h3>Sécurité</h3><p>Les échanges sont chiffrés. Les mots de passe sont enregistrés sous une forme illisible. L'accès aux données est limité et contrôlé. En cas de fuite de données vous concernant, vous serez prévenu si elle présente un risque élevé pour vous.</p></div>`;
@@ -879,21 +897,21 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <p>Le demandeur paie au moment où il accepte un intervenant. L'argent est conservé par Stripe, notre prestataire de paiement, et n'est versé à l'intervenant qu'une fois la mission validée.</p>
 <p>Le virement classique est gratuit. Le virement instantané coûte 1 % du montant, à la charge de l'intervenant, affiché avant chaque virement.</p></div>
 <div class="card"><h3>4. Réaliser et valider une mission</h3><p>Selon la catégorie, l'intervenant envoie une photo avant et une photo après, ou saisit un code donné par le demandeur. Le demandeur a ensuite 6 heures pour valider ou signaler un problème. Sans réponse de sa part, l'intervenant est payé automatiquement.</p>
-<p>La position de l'intervenant est enregistrée au début de la mission. Si elle est éloignée de plus de 500 mètres de l'adresse, un litige est ouvert automatiquement.</p></div>
-<div class="card"><h3>5. Annuler</h3><p><b>Le demandeur</b> annule gratuitement plus de 24 h avant le début. Moins de 24 h avant, 30 % du prix sont retenus : la moitié dédommage l'intervenant, l'autre moitié revient à Confia. Le reste est remboursé sur la carte utilisée pour payer.</p>
+<p>La position de l'intervenant est enregistrée au début de la mission. Si une photo est prise à plus de 500 mètres de l'adresse ou sans position, ou si la mission a duré à peine quelques minutes, il n'y a pas de paiement automatique : le demandeur doit valider lui-même. Sans réponse sous 48 heures, l'équipe Confia tranche.</p></div>
+<div class="card"><h3>5. Annuler</h3><p><b>Le demandeur</b> annule gratuitement plus de 24 h avant le début. Moins de 24 h avant, 30 % du prix sont retenus : la moitié dédommage l'intervenant, l'autre moitié revient à Confia. Une fois l'heure passée, on n'annule plus : si l'intervenant n'est pas venu, le demandeur le signale et il est remboursé en totalité, sauf si l'intervenant répond dans les 2 heures. Le reste est remboursé sur la carte utilisée pour payer.</p>
 <p><b>L'intervenant</b> qui annule moins de 24 h avant, ou qui ne se présente pas, reçoit un carton jaune et ne peut plus postuler pendant 48 heures. Le demandeur est intégralement remboursé. Au deuxième carton jaune en 12 mois, le compte est exclu définitivement. Aucun carton n'est donné si la mission a été payée moins de 2 heures avant le début.</p></div>
 <div class="card"><h3>6. Litiges</h3><p>En cas de problème, chacun peut appuyer sur <b>Signaler</b>. L'argent reste bloqué. L'équipe Confia examine les preuves disponibles — photos, horaires, position, code — et décide : payer l'intervenant, rembourser le demandeur, ou partager le montant en deux. Cette décision est prise de bonne foi et ne prive personne de ses droits devant la justice.</p></div>
 <div class="card"><h3>7. Impôts et cotisations</h3><p>Les sommes reçues par l'intervenant sont un revenu. <b>C'est à lui de les déclarer</b> et de payer les cotisations sociales éventuelles. Confia n'est pas son employeur et ne retient ni impôt ni cotisation à sa place.</p>
 <p>Si cette activité devient régulière, l'intervenant doit en principe se déclarer, par exemple comme micro-entrepreneur. Confia transmet chaque année à l'administration fiscale le récapitulatif des sommes perçues, comme la loi l'y oblige, et vous en envoie une copie.</p>
 <p>Pour en savoir plus : <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p></div>
-<div class="card"><h3>8. Ce qui est interdit</h3><p>Publier une fausse identité, un faux avis, ou une mission mensongère. Demander à être payé en dehors de Confia pour contourner la commission. Échanger ses coordonnées dans le chat public. Insulter, menacer, harceler, discriminer. Publier du contenu sexuel, haineux ou illégal. Proposer ou demander un travail dangereux ou réservé à un professionnel : gaz, électricité, toiture, amiante, soins médicaux, garde d'enfant de moins de 3 ans.</p>
-<p>Confia peut masquer un contenu, suspendre ou exclure un compte qui ne respecte pas ces règles.</p></div>
+<div class="card"><h3>8. Ce qui est interdit</h3><p>Publier une fausse identité, un faux avis, ou une mission mensongère. Demander à être payé en dehors de Confia pour contourner la commission. Échanger ses coordonnées dans le chat public, une demande, une candidature ou un avis. Insulter, menacer, harceler, discriminer. Publier du contenu sexuel, haineux ou illégal. Proposer ou demander un travail dangereux ou réservé à un professionnel : gaz, électricité, toiture, amiante, soins médicaux, garde d'enfant de moins de 3 ans.</p>
+<p>Confia peut masquer un contenu, donner un carton, suspendre ou exclure un compte qui ne respecte pas ces règles. La personne reçoit la raison et peut demander à une personne de l'équipe de relire la décision, à ${MAIL}. Ses missions à venir sont alors annulées et remboursées. Un paiement contesté auprès de la banque bloque les nouvelles demandes jusqu'à la réponse de la banque.</p></div>
 <div class="card"><h3>9. La communauté</h3><p>Le chat public est visible par tous, y compris par les visiteurs non inscrits. Un message publié ne peut plus être supprimé par son auteur. ConfiaBot est un robot : ses réponses peuvent être fausses et ne remplacent ni un médecin, ni un avocat, ni un conseiller financier.</p>
 <p>« Mon Confia » est une conversation privée avec l'équipe. Ce sont des personnes, pas une intelligence artificielle, qui répondent. Elles ne sont ni médecins, ni psychologues, ni conseillers financiers.</p></div>
 <div class="card"><h3>10. Responsabilité</h3><p>Confia vérifie l'identité et le domicile de ses membres, mais ne peut pas garantir la qualité d'une prestation ni le comportement d'une personne. Le demandeur et l'intervenant restent responsables l'un envers l'autre.</p>
 <p>Chacun reste responsable des dommages qu'il cause. Il est fortement conseillé à l'intervenant de disposer d'une assurance responsabilité civile.</p>
 <p>Confia s'efforce d'assurer un service continu, sans pouvoir le garantir en cas de panne ou de maintenance.</p></div>
-<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie.</p></div>
+<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie.</p></div>
 <div class="card"><h3>12. Modification et droit applicable</h3><p>Ces conditions peuvent être modifiées. Les membres sont prévenus avant l'entrée en vigueur des changements. Le droit français s'applique. En cas de litige, une solution amiable est recherchée en priorité, notamment par la médiation indiquée dans les mentions légales.</p></div>`;
 
 V.profil = async () => {
@@ -1074,7 +1092,7 @@ function qUp() {
 }
 
 V.publier = async () => {
-  if (S.me?.excluded) return `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Après deux cartons jaunes, votre compte a été exclu définitivement de Confia.</p></div>`;
+  if (S.me?.excluded) return `<div class="lock"><h3>🟥 Compte exclu</h3><p class="mut">Votre compte est exclu de Confia. Vous n'êtes pas d'accord ? Écrivez à contact@service-confia.com.</p></div>`;
   if (!isVerified()) return need('publier une demande');
   const d = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   return `<h2>Publier une demande</h2><p class="mut">Vous ne payez que lorsque vous acceptez quelqu'un. L'argent reste bloqué jusqu'à la validation.</p>
@@ -1129,9 +1147,9 @@ V.suivi = async () => {
   const { data: mine } = await sb.from('reviews').select('job_id, stars').eq('author', uid);
   S.myReviews = Object.fromEntries((mine || []).map(r => [r.job_id, r.stars]));
   const [offers, myJobs, myMissions] = await Promise.all([
-    sb.from('offers').select('*, missions(title, slot_start, slot_end, city)').eq('worker', uid).in('status', ['pending','refused']).order('created_at', {ascending:false}).limit(30),
+    sb.from('offers').select('*, missions(title, slot_start, slot_end, city, status)').eq('worker', uid).in('status', ['pending','refused']).order('created_at', {ascending:false}).limit(30),
     sb.from('jobs').select('*, missions(*), worker_p:profiles!jobs_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz), req_p:profiles!jobs_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz)').or(`worker.eq.${uid},requester.eq.${uid}`).order('created_at', {ascending:false}).limit(50),
-    sb.from('missions').select('*, offers(*, w:profiles!offers_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz))').eq('requester', uid).eq('status', 'open').order('created_at', {ascending:false}),
+    sb.from('missions').select('*, jobs(id), offers(*, w:profiles!offers_worker_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz))').eq('requester', uid).in('status', ['open', 'closed']).order('created_at', {ascending:false}).limit(60),
   ]);
   const jobs = myJobs.data || [];
   const work = jobs.filter(j => j.worker === uid), asked = jobs.filter(j => j.requester === uid);
@@ -1147,7 +1165,7 @@ V.suivi = async () => {
     <p class="tiny">${nm(j.req_p)} · ${starTxt(j.req_p)} · ${slot(j.missions)}${['cancelled', 'refunded', 'split'].includes(j.status) ? '' : ` · vous recevez ${eur(j.price_cents - j.fee_cents)}`}</p>${ficheLink(j.req_p)}${verdict(j, true)}
     ${j.status === 'awaiting_payment' ? `<p class="tiny">${nm(j.req_p)} doit payer dans l'appli. Ne vous déplacez pas avant le paiement.</p>` : ''}
     ${j.status === 'paid' ? `<a class="btn" href="#travail-${j.id}">${j.started_at ? 'Reprendre la mission' : 'Ouvrir la mission'}</a>` : ''}
-    ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : j.cancel_reason === 'no_show_sans_carton' ? "Mission non commencée. Elle avait été payée trop près du début : aucun carton." : j.cancelled_by === j.worker ? 'Vous avez annulé cette mission.' : j.cancel_fee_cents ? `Annulée par le demandeur moins de 24 h avant. <b>${eur(Math.round(j.price_cents * .15))} de dédommagement</b> ajoutés à votre porte-monnaie.` : 'Annulée par le demandeur.'}</p>` : ''}
+    ${j.status === 'cancelled' ? `<p class="tiny">${POURQUOI.intervenant[j.cancel_reason] ? POURQUOI.intervenant[j.cancel_reason] : j.cancel_reason === 'no_show' ? "Absence : vous n'avez pas commencé la mission. Carton jaune." : j.cancel_reason === 'no_show_sans_carton' ? "Mission non commencée. Elle avait été payée trop près du début : aucun carton." : j.cancelled_by === j.worker ? 'Vous avez annulé cette mission.' : j.cancel_fee_cents ? `Annulée par le demandeur moins de 24 h avant. <b>${eur(Math.round(j.price_cents * .15))} de dédommagement</b> ajoutés à votre porte-monnaie.` : 'Annulée par le demandeur.'}</p>` : ''}
     ${j.status === 'in_review' && j.position_flag ? `<p class="tiny"><b>${esc(j.position_flag)}.</b> Le demandeur doit valider lui-même : il n'y a pas de paiement automatique. Sans réponse sous 48 h, l'équipe Confia décide.</p>` : j.status === 'in_review' ? `<p class="tiny">Le demandeur a jusqu'au ${dt(j.review_deadline)} pour valider ou signaler (reste ${left(j.review_deadline)}). Sans réponse, vous êtes payé automatiquement.</p>` : ''}
     ${j.status === 'released' ? `<div class="prix"><span>Ajouté à votre porte-monnaie</span><b>${eur(j.price_cents - j.fee_cents)}</b></div><p class="tiny">Cette somme est un revenu : c'est à vous de la déclarer. <a href="#cgu">En savoir plus</a></p><a class="btn" href="#argent">Ouvrir mon porte-monnaie</a>` : ''}${rateBtn(j, j.req_p)}
   </div>`;
@@ -1156,32 +1174,36 @@ V.suivi = async () => {
     ${j.status === 'awaiting_payment' && Date.parse(j.missions.slot_start) <= Date.now() ? '<p class="tiny">Le créneau est déjà commencé : cette mission ne peut plus être payée. Publiez une nouvelle demande.</p>' : j.status === 'awaiting_payment' ? `<button class="btn mint" data-a="pay" data-x="${j.id}">Payer ${eur(j.price_cents)}</button><p class="tiny">Paiement sécurisé par carte. L'argent reste bloqué jusqu'à la validation.</p>` : ''}
     ${j.status === 'paid' && j.started_at ? `<div class="live"><span class="dot"></span> ${nm(j.worker_p)} a commencé la mission à ${hm(j.started_at)}</div>` : ''}
     ${['paid','in_review'].includes(j.status) ? `<a class="btn" href="#encours-${j.id}">Ouvrir la mission</a>` : ''}
-    ${['awaiting_payment','paid'].includes(j.status) && !j.started_at && !over(j) ? `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${Date.parse(j.missions.slot_start) - Date.now() < 24 * 3600000 ? 1 : ''}">Annuler la mission</button>` : ''}
+    ${avantDebut(j)}
     ${verdict(j, false)}
-    ${j.status === 'cancelled' ? `<p class="tiny">${j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'no_show_sans_carton' ? "Mission non faite : elle a été confirmée trop tard. Vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'paiement_tardif' ? "Votre paiement est arrivé après le début du créneau : il est remboursé en totalité, " + CARTE + '.' : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus. ${eur(j.price_cents - j.cancel_fee_cents)} vous sont remboursés ${CARTE}.` : !j.paid_at ? 'Annulée avant le paiement.' : j.cancelled_by === j.worker ? `Annulée par l'intervenant. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}. Votre demande est remise en ligne.` : `Annulée. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.`}</p>` : ''}
+    ${j.status === 'cancelled' ? `<p class="tiny">${POURQUOI.demandeur[j.cancel_reason] ? POURQUOI.demandeur[j.cancel_reason] + (j.paid_at ? ` Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.` : '') : j.cancel_reason === 'no_show' ? "L'intervenant ne s'est pas présenté : vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'no_show_sans_carton' ? "Mission non faite : elle a été confirmée trop tard. Vous êtes remboursé en totalité, " + CARTE + '.' : j.cancel_reason === 'paiement_tardif' ? "Votre paiement est arrivé après le début du créneau : il est remboursé en totalité, " + CARTE + '.' : j.cancel_fee_cents ? `Annulée. ${eur(j.cancel_fee_cents)} de frais retenus. ${eur(j.price_cents - j.cancel_fee_cents)} vous sont remboursés ${CARTE}.` : !j.paid_at ? 'Annulée avant le paiement.' : j.cancelled_by === j.worker ? `Annulée par l'intervenant. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}. Votre demande est remise en ligne.` : `Annulée. Vous êtes remboursé de ${eur(j.price_cents)} ${CARTE}.`}</p>` : ''}
     ${j.status === 'paid' && over(j) ? `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><p class="tiny">${j.started_at ? `${nm(j.worker_p)} a commencé mais n'a pas encore terminé dans l'appli.` : `${nm(j.worker_p)} n'a pas signalé son arrivée. Sans réponse de votre part, vous serez remboursé automatiquement 2 h après la fin du créneau.`} Votre argent reste bloqué en attendant.</p>
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>` : ''}
-    ${j.status === 'paid' && codeOuvert(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir au plus tard 2 h après la fin du créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div>${over(j) ? '' : `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`}` : ''}
-    ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p><button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}
+    ${j.status === 'paid' && codeOuvert(j) && j.validation === 'code' ? `<p class="tiny" style="margin-top:8px">Donnez ce code à ${nm(j.worker_p)} à la fin, seulement si tout s'est bien passé. Il doit le saisir au plus tard 2 h après la fin du créneau.</p><div class="code">${esc(codes[j.id] || '····')}</div>${over(j) || !peutSignaler(j) ? '' : `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`}` : ''}
+    ${j.status === 'paid' && !over(j) && j.validation === 'photo' ? `<p class="tiny">${nm(j.worker_p)} enverra des photos avant / après prises dans l'appli.</p>${peutSignaler(j) ? `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>` : ''}` : ''}
     ${j.status === 'in_review' ? `${pics[j.id] ? `<div class="pics"><figure><div class="ill"><img src="${esc(pics[j.id][0])}" alt="Avant"></div><figcaption>Avant · ${dt(j.before_at)}</figcaption></figure><figure><div class="ill"><img src="${esc(pics[j.id][1])}" alt="Après"></div><figcaption>Après · ${dt(j.after_at)}</figcaption></figure></div>` : '<p class="tiny">Code de validation saisi dans les temps.</p>'}
       ${reviewNote(j, j.worker_p)}
       <div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Valider</button><button class="btn red" data-a="report" data-x="${j.id}">Signaler</button></div>` : ''}
     ${rateBtn(j, j.worker_p)}
     ${j.status === 'released' ? `<button class="btn alt" data-a="again" data-x="${j.worker}" data-k="${esc(j.worker_p?.first_name || '')}">🤝 Redemander ${nm(j.worker_p)}</button>` : ''}
   </div>`;
-  const openCard = m => { const os = (m.offers || []).filter(o => o.status === 'pending').sort((a, b) => (b.w?.score || 0) - (a.w?.score || 0));
+  const openCard = m => { if (m.status === 'closed') return `<div class="card"><span class="badge o">Expirée</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · personne n'a été choisi avant l'heure prévue.</p><a class="btn alt" href="#publier">Publier une nouvelle demande</a></div>`;
+    const os = (m.offers || []).filter(o => o.status === 'pending').sort((a, b) => (b.w?.score || 0) - (a.w?.score || 0));
     return `<div class="card"><span class="badge o">Ouverte</span><h3 style="margin-top:8px">${esc(m.title)}</h3><p class="tiny">${slot(m)} · ${eur(m.price_cents)}</p>
     ${os.length ? os.map(o => `<div class="who" style="margin-top:12px">${av(o.w)}<div style="flex:1"><b>${nm(o.w)}</b><span class="tiny">${starTxt(o.w)} · profil ${pct(o.w)} % · propose ${eur(o.price_cents)}</span>${o.message ? `<span class="tiny" style="display:block">« ${esc(o.message)} »</span>` : ''}${ficheLink(o.w)}</div></div>
       <div class="row2" style="margin-top:8px"><button class="btn" data-a="acceptOffer" data-x="${o.id}">Accepter</button><button class="btn alt" data-a="refuseOffer" data-x="${o.id}">Refuser</button></div>`).join('') : '<p class="tiny">En attente de candidatures…</p>'}
+    <button class="btn alt" data-a="adresse" data-x="${m.id}" data-k="${esc(m.city)}">Corriger l'adresse</button>
     <button class="btn red" data-a="cancelMission" data-x="${m.id}">Annuler la demande</button></div>`; };
 
+  // celles qui ont expiré sans que personne soit choisi restent affichées 7 jours
+  const miennes = (myMissions.data || []).filter(m => m.status === 'open' || (!(m.jobs || []).length && Date.now() - Date.parse(m.slot_start) < 7 * 86400000));
   return `<h2 class="sec">Missions que je fais</h2>
   ${work.map(workCard).join('')}
-  ${(offers.data || []).map(o => o.status === 'pending' ? `<div class="card">${waitBox(o)}</div>` : `<div class="card"><span class="badge o">Refusée</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">Le demandeur a choisi une autre personne ou refusé. D'autres missions vous attendent.</p></div>`).join('')}
+  ${(offers.data || []).map(o => o.status === 'pending' ? `<div class="card">${waitBox(o)}</div>` : `<div class="card"><span class="badge o">Refusée</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">${['cancelled', 'closed'].includes(o.missions?.status) && o.auto_refused ? "La demande n'est plus en ligne." : 'Le demandeur a choisi une autre personne ou refusé.'} D'autres missions vous attendent.</p></div>`).join('')}
   ${!work.length && !offers.data?.length ? '<p class="mut">Proposez vos services sur une mission, elle apparaîtra ici.</p>' : ''}
   <h2 class="sec">Mes demandes</h2>
-  ${(myMissions.data || []).map(openCard).join('')}${asked.map(askCard).join('')}
-  ${!asked.length && !myMissions.data?.length ? '<p class="mut">Aucune demande. <a href="#publier">Publier une demande</a></p>' : ''}`;
+  ${miennes.map(openCard).join('')}${asked.map(askCard).join('')}
+  ${!asked.length && !miennes.length ? '<p class="mut">Aucune demande. <a href="#publier">Publier une demande</a></p>' : ''}`;
 };
 
 // Écran « mission en cours » de l'intervenant : carte, Commencer, preuves / code, Terminer, Annuler
@@ -1206,12 +1228,14 @@ V.travail = async id => {
   const lateCancel = start - now < 24 * 3600000 && start - Date.parse(j.paid_at) >= 2 * 3600000; // payée moins de 2 h avant : pas de carton
   const cancelBtn = now > end ? '' : `<button class="btn red" data-a="cancelJob" data-x="${j.id}" data-k="worker" data-late="${lateCancel ? 1 : ''}">Annuler la mission</button>`;
 
+  const absent = j.absence_signalee_at && !j.started_at ? `<div class="ask"><b>Le demandeur dit que vous n'êtes pas venu</b><p class="tiny">Répondez avant ${hm(finAbsence(j))} : sinon il est remboursé et vous recevez un carton jaune.</p><button class="btn" data-a="workerReport" data-x="${j.id}">Je suis venu</button></div>` : '';
+
   // 1) Pas encore commencée
   if (!j.started_at) {
     const parPhoto = j.validation === 'photo';
     const bu = parPhoto && j.before_path ? (await sb.storage.from('proofs').createSignedUrl(j.before_path, 900)).data?.signedUrl : null;
     const can = now >= start - 3600000 && now <= end && (!parPhoto || !!j.before_path);
-    return top + `${now >= start - 600000 ? '<div class="live"><span class="dot"></span> 📍 Votre position est partagée avec le demandeur</div>' : `<p class="tiny">📍 Votre position sera partagée avec le demandeur à partir de ${hm(start - 600000)}.</p>`}<div class="step"><span class="badge o">Étape 1 sur 2</span><h3>Commencer la mission</h3>
+    return top + absent + `${now >= start - 600000 ? '<div class="live"><span class="dot"></span> 📍 Votre position est partagée avec le demandeur</div>' : `<p class="tiny">📍 Votre position sera partagée avec le demandeur à partir de ${hm(start - 600000)}.</p>`}<div class="step"><span class="badge o">Étape 1 sur 2</span><h3>Commencer la mission</h3>
       <p class="tiny">${can ? 'Touchez le bouton en arrivant sur place : votre heure et votre position sont enregistrées.' : now < start - 3600000 ? `Le bouton s'activera le ${dt(start - 3600000)} (1 h avant le début).` : 'Le créneau est terminé.'}</p>
       ${parPhoto ? `<div class="pics one"><figure><div class="ill">${bu ? `<img src="${esc(bu)}" alt="Avant">` : ''}</div><figcaption>${bu ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore prise'}</figcaption></figure></div>
       <label for="pb">📷 Photo avant de commencer <span class="hint">obligatoire</span></label>
@@ -1227,7 +1251,7 @@ V.travail = async id => {
     const url = async p => p ? (await sb.storage.from('proofs').createSignedUrl(p, 900)).data?.signedUrl : null;
     const [bp, ap] = await Promise.all([url(j.before_path), url(j.after_path)]);
     return top + head + `<div class="step"><span class="badge o">Étape 2 sur 2</span><h3>Terminer la mission</h3>
-    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. <b>Autorisez la localisation</b> : sans elle, ou à plus de 500 m de l'adresse, pas de paiement automatique.</p>
+    <p class="tiny">Photos prises avec l'appareil, au même endroit et sous le même angle. <b>Autorisez la localisation</b> : sans elle, à plus de 500 m de l'adresse, ou si la mission dure à peine quelques minutes, pas de paiement automatique.</p>
     <div class="pics"><figure><div class="ill">${bp ? `<img src="${esc(bp)}" alt="Avant">` : ''}</div><figcaption>${bp ? 'Avant · ' + dt(j.before_at) : 'Avant : pas encore'}</figcaption></figure>
     <figure><div class="ill">${ap ? `<img src="${esc(ap)}" alt="Après">` : ''}</div><figcaption>${ap ? 'Après · ' + dt(j.after_at) : 'Après : pas encore'}</figcaption></figure></div>
     <label for="pa2">📷 Photo une fois fini <span class="hint">obligatoire</span></label><input id="pa2" type="file" accept="image/*" capture="environment" data-proof="after" data-job="${j.id}" ${j.after_path ? 'disabled' : ''}>
@@ -1262,8 +1286,8 @@ V.encours = async id => {
       ? `<div class="step"><h3>Votre code de fin de mission</h3><p class="tiny">À la fin, <b>si tout s'est bien passé</b>, donnez ce code à ${nm(w)}. Il le saisit dans son appli, au plus tard 2 h après la fin du créneau.</p><div class="code big-code">${esc(sec?.code || '····')}</div></div>`
       : `<div class="step"><h3>Validation par photos</h3><p class="tiny">${nm(w)} prendra une photo avant et une photo après dans l'appli. Vous pourrez les vérifier ici, puis valider.</p></div>`;
     if (over(j)) body += `<div class="ask"><b>Le créneau est terminé. La mission a-t-elle bien eu lieu ?</b><div class="row2" style="margin-top:10px"><button class="btn" data-a="confirm" data-x="${j.id}">Oui, payer</button><button class="btn red" data-a="report" data-x="${j.id}">Non, signaler</button></div></div>`;
-    else body += `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`;
-    if (!j.started_at && !over(j)) body += `<button class="btn alt" data-a="cancelJob" data-x="${j.id}" data-k="requester" data-late="${Date.parse(m.slot_start) - now < 24 * 3600000 ? 1 : ''}">Annuler la mission</button>`;
+    else if (peutSignaler(j)) body += `<button class="btn red" data-a="report" data-x="${j.id}">Signaler un problème</button>`;
+    body += avantDebut(j);
   } else if (j.status === 'in_review') {
     let pics = '';
     if (j.before_path) {
@@ -1757,13 +1781,10 @@ const A = {
     }).select('id').single();
     if (error) return err('ep', /redemander/.test(error.message) ? error.message
       : /plus disponible/.test(error.message) ? error.message
+      : error.code === 'P0001' ? error.message
       : /creneau_raisonnable/.test(error.message) ? 'Le créneau doit être dans l\'année qui vient.' : /prix_max/.test(error.message) ? 'Prix maximum : 5 000 €.' : 'Publication refusée : vérifiez votre compte.');
-    let geo = {};
-    try {
-      const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q=${encodeURIComponent(addr + ', ' + city)}`)).json();
-      if (g[0]) geo = { lat: +g[0].lat, lng: +g[0].lon };
-    } catch {}
-    await sb.from('mission_private').insert({ mission_id: m.id, address: addr, ...geo });
+    const { error: eAd } = await sb.from('mission_private').insert({ mission_id: m.id, address: addr, ...(await surLaCarte(addr, city)) });
+    if (eAd) { await sb.from('missions').update({ status: 'cancelled' }).eq('id', m.id); return err('ep', "L'adresse n'a pas pu être enregistrée : rien n'est publié. Réessayez."); }
     const nom = S.wanted?.name; S.wanted = null; S.proche = null;
     toast(nom ? `Demande publiée et réservée à ${nom} pendant 24 h.` : 'Demande publiée.', nom ? 6000 : 3500);
     location.hash = `#mission-${m.id}`;
@@ -1780,7 +1801,7 @@ const A = {
   async apply(x, e, k) {
     if (!A.ready(x)) return;
     const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: +k });
-    if (error) return toast(/créneau/.test(error.message) ? error.message : 'Candidature impossible.', 6000);
+    if (error) return toast(error.code === 'P0001' ? error.message : 'Candidature impossible.', 6000);
     wantSet(null); toast('✓ Candidature envoyée au demandeur.'); render();
   },
   counter(x, e, k) {
@@ -1795,7 +1816,7 @@ const A = {
     if (!(n >= net(500))) return err('ecp', `Minimum : ${eur(net(500))}.`);
     if (gross(n) > 500000) return err('ecp', `Maximum : ${eur(net(500000))}. Vérifiez que vous n'avez pas tapé un zéro de trop.`);
     const { error } = await sb.from('offers').insert({ mission_id: +x, worker: S.session.user.id, price_cents: gross(n), message: val('cm') || null });
-    if (error) return err('ecp', /créneau/.test(error.message) ? error.message : 'Proposition impossible.');
+    if (error) return err('ecp', error.code === 'P0001' ? error.message : 'Proposition impossible.');
     wantSet(null); sheet(''); toast(`✓ Proposition envoyée : vous recevrez ${eur(n)} si elle est acceptée.`, 5000); render();
   },
   payout(x, e, k) {
@@ -1890,14 +1911,28 @@ const A = {
     $('#pval').innerHTML = byPhoto(x) ? "📷 <b>Validation par photos.</b> L'intervenant enverra une photo avant et une photo après. Vous vérifiez, puis vous validez." : "🔢 <b>Validation par code.</b> Vous recevrez un code à 4 chiffres, à donner à l'intervenant à la fin, si tout s'est bien passé.";
     glide($('#prest'));
   },
-  async withdraw(x) { await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); render(); },
+  async withdraw(x) { const { error } = await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); if (error) toast('Impossible de retirer. Réessayez.'); render(); },
   async acceptOffer(x) {
     const { data: jobId, error } = await sb.rpc('accept_offer', { p_offer: +x });
     if (error) return toast(error.message);
     const { url } = await fn('pay', { job_id: jobId }); location.href = url;
   },
-  async refuseOffer(x) { await sb.from('offers').update({ status: 'refused' }).eq('id', x); render(); },
-  async cancelMission(x) { await sb.from('missions').update({ status: 'cancelled' }).eq('id', x); toast('Demande annulée.'); render(); },
+  async refuseOffer(x) { const { error } = await sb.from('offers').update({ status: 'refused' }).eq('id', x); if (error) toast('Impossible de refuser. Réessayez.'); render(); },
+  async cancelMission(x) { const { error } = await sb.from('missions').update({ status: 'cancelled' }).eq('id', x); toast(error ? "La demande n'a pas pu être annulée. Réessayez." : 'Demande annulée.'); render(); },
+  adresse(x, e, k) {
+    sheet(`<h3>Corriger l'adresse</h3><p class="mut">L'intervenant la voit seulement une fois la mission payée. S'il l'a déjà, il sera prévenu.</p>
+      <label for="na">Numéro et rue, à ${esc(k)}</label><input id="na" autocomplete="street-address" maxlength="200"><div id="ena" class="err"></div><button class="btn" data-a="adresseGo" data-x="${x}" data-k="${esc(k)}">Enregistrer</button>`);
+  },
+  async adresseGo(x, e, k) {
+    const a = val('na'); if (a.length < 5) return err('ena', "Écrivez l'adresse complète.");
+    const g = await surLaCarte(a, k), { error } = await sb.rpc('corriger_adresse', { p_mission: +x, p_address: a, p_lat: g.lat ?? null, p_lng: g.lng ?? null });
+    if (error) return err('ena', error.code === 'P0001' ? error.message : 'Enregistrement impossible, veuillez réessayer.');
+    sheet(''); toast('Adresse corrigée ✓'); render();
+  },
+  absent(x) {
+    sheet(`<h3>Personne n'est venu ?</h3><p>L'intervenant est prévenu tout de suite. Il a <b>2 h</b> pour répondre. Sans réponse à la fin du créneau, vous êtes <b>remboursé en totalité</b> et il reçoit un carton jaune.</p><button class="btn red" data-a="absentGo" data-x="${x}">Oui, personne n'est venu</button>`);
+  },
+  async absentGo(x) { await fn('job-action', { job_id: +x, action: 'absent' }); sheet(''); toast("C'est noté. L'intervenant est prévenu."); render(); },
   async pay(x) { const { url } = await fn('pay', { job_id: +x }); location.href = url; },
   async confirm(x) { await fn('job-action', { job_id: +x, action: 'confirm' }); toast('Merci ! Le paiement est envoyé.'); render(); },
   report(x) { reportSheet(x, 'report'); },
@@ -1977,8 +2012,14 @@ const A = {
       ${row('Missions demandées / faites', `${u.missions_requested} / ${u.missions_worked}`)}
       ${row('Note', u.rating ? '★ ' + u.rating : '—')}
       ${row('Litiges', u.disputes)}
+      ${u.paiement_bloque ? row('Demandes', '⛔ bloquées : paiement contesté à la banque') : ''}
       ${row('Cartons', u.excluded ? '🟥 exclu' : u.yellow_cards ? '🟨 × ' + u.yellow_cards : 'aucun')}
-    </div>${u.yellow_cards || u.excluded ? `<button class="btn alt" data-a="cartonRetirer" data-x="${esc(u.id)}">Retirer un carton${u.excluded ? ' et rouvrir le compte' : ''}</button>` : ''}
+    </div>${u.yellow_cards || u.excluded ? `<button class="btn alt" data-a="cartonRetirer" data-x="${esc(u.id)}">${!u.excluded ? 'Retirer un carton' : u.yellow_cards >= 2 ? 'Retirer un carton et rouvrir le compte' : 'Rouvrir le compte'}</button>` : ''}
+    ${u.paiement_bloque ? `<button class="btn alt" data-a="debloquer" data-x="${esc(u.id)}">Autoriser de nouveau ses demandes</button>` : ''}
+    ${u.is_admin ? '' : `<h3>Sanctionner</h3><p class="tiny">La raison est envoyée à la personne. Exclure annule et rembourse ses missions à venir${u.a_venir ? ` (${u.a_venir})` : ''}, et bloque l'argent des missions en cours.</p>
+    <label for="mot">Raison</label><textarea id="mot" maxlength="500"></textarea><div id="emo" class="err"></div>
+    <div class="row2"><button class="btn alt" data-a="cartonDonner" data-x="${esc(u.id)}">Carton jaune</button>${u.excluded ? '' : `<button class="btn red" data-a="exclure" data-x="${esc(u.id)}">Exclure</button>`}</div>`}
+    ${(u.decisions || []).length ? `<h3>Décisions passées</h3>${u.decisions.map(d => `<p class="tiny">${dt(d.at)} · ${{ carton: 'Carton jaune', exclure: 'Exclusion', retirer_carton: 'Carton retiré', debloquer_paiement: 'Demandes réautorisées' }[d.action] || esc(d.action)}${d.motif ? ` : « ${esc(d.motif)} »` : ''}</p>`).join('')}` : ''}
     <h3>Corriger l'identité</h3><p class="tiny">Le membre ne peut plus le faire lui-même. Demandez-lui un justificatif avant.</p>
     <label for="cof">Prénom</label><input id="cof" value="${esc(u.first_name)}"><label for="con">Nom</label><input id="con" value="${esc(u.last_name)}">
     <label for="cot">Mobile</label><input id="cot" type="tel" value="${esc(u.phone || '')}"><div id="eco" class="err"></div><button class="btn" data-a="corriger" data-x="${esc(u.id)}">Enregistrer la correction</button>`);
@@ -1988,13 +2029,24 @@ const A = {
   async photoOk(x) { await rpc('photo_decider', { p_user: x, p_ok: true }); toast('Photo acceptée ✓'); render(); },
   async photoKo(x) { await rpc('photo_decider', { p_user: x, p_ok: false }); toast('Photo refusée : l\'ancienne reste.'); render(); },
   async cartonRetirer(x) { await rpc('carton_retirer', { p_user: x }); sheet(''); toast('Carton retiré ✓'); render(); },
+  async debloquer(x) { await rpc('paiement_debloquer', { p_user: x }); sheet(''); toast('Demandes réautorisées ✓'); },
+  async cartonDonner(x) {
+    if (val('mot').length < 5) return err('emo', 'Écrivez la raison en quelques mots.');
+    const rouge = await rpc('carton_donner', { p_user: x, p_motif: val('mot') }); sheet(''); toast(rouge ? 'Deuxième carton : le compte est exclu.' : 'Carton jaune donné.'); render();
+  },
+  exclure(x) {
+    const m = val('mot'); if (m.length < 5) return err('emo', 'Écrivez la raison en quelques mots.');
+    sheet(`<h3>Exclure ce compte ?</h3><p>Ses missions à venir sont annulées et remboursées, ses demandes retirées. Il est prévenu avec cette raison : « ${esc(m)} ». Vous pourrez rouvrir le compte.</p><button class="btn red" data-a="exclureGo" data-x="${esc(x)}" data-k="${esc(m)}">Oui, exclure</button>`);
+  },
+  async exclureGo(x, e, k) { await rpc('compte_exclure', { p_user: x, p_motif: k }); sheet(''); toast('Compte exclu. Remboursements sous 15 minutes.', 5000); render(); },
   async corriger(x) {
     const { error } = await sb.rpc('admin_corriger', { p_user: x, p_first: val('cof'), p_last: val('con'), p_phone: frPhone(val('cot')) || val('cot') });
     if (error) return err('eco', error.message);
     sheet(''); toast('Identité corrigée ✓'); render();
   },
   async addrOk(x) { await sb.rpc('review_address', { p_user: x, p_ok: true }); render(); },
-  async addrKo(x) { await sb.rpc('review_address', { p_user: x, p_ok: false }); render(); },
+  addrKo(x) { sheet(`<h3>Refuser ce justificatif ?</h3><p>La personne est prévenue et doit en renvoyer un. Si elle avait des missions à venir comme intervenant, elles sont annulées et remboursées.</p><button class="btn red" data-a="addrKoGo" data-x="${esc(x)}">Oui, refuser</button>`); },
+  async addrKoGo(x) { await rpc('review_address', { p_user: x, p_ok: false }); sheet(''); toast('Justificatif refusé.'); render(); },
 };
 function reportSheet(x, kind) {
   sheet(`<h3>Signaler un problème</h3><p class="mut">L'argent reste bloqué. L'équipe Confia compare les preuves (photos, code, horaires, GPS) et tranche.</p>
@@ -2002,8 +2054,20 @@ function reportSheet(x, kind) {
   <button class="btn red" data-a="sendReport" data-x="${x}" data-k="${kind}">Envoyer le signalement</button>`);
 }
 function updPct() { const p = pct(S.me); if ($('#qp')) { $('#qp').textContent = p + ' %'; $('#qb').style.width = p + '%'; } }
-async function saveQuiz() { await sb.from('profiles').update({ quiz: S.me.quiz || {} }).eq('id', S.session.user.id); navBar(route().name); }
-let qt; const saveQuizSoon = () => { clearTimeout(qt); qt = setTimeout(saveQuiz, 1200); };
+async function saveQuiz() {
+  const { error } = await sb.from('profiles').update({ quiz: S.me.quiz || {} }).eq('id', S.session.user.id);
+  if (error) throw new Error(error.code === 'P0001' ? error.message : 'Votre présentation n\'est pas enregistrée. Réessayez.');
+  navBar(route().name);
+}
+// L'adresse sur la carte (OpenStreetMap). Introuvable ou carte en panne : on continue sans.
+async function surLaCarte(addr, city) {
+  try {
+    const g = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr&q=${encodeURIComponent(addr + ', ' + city)}`, { signal: AbortSignal.timeout?.(8000) })).json();
+    if (g[0]) return { lat: +g[0].lat, lng: +g[0].lon };
+  } catch {}
+  return {};
+}
+let qt; const saveQuizSoon = () => { clearTimeout(qt); qt = setTimeout(() => saveQuiz().catch(e => toast(e.message, 6000)), 1200); };
 
 // Photo de profil : redimensionnée (512 px) puis envoyée dans le stockage public
 async function sendAvatar(input) {

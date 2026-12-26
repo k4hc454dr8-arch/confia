@@ -4,7 +4,7 @@ import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import {
   admin, CODE_GRACE_HOURS, currentUser, fermerPaiement, handler, HttpError, json, LATE_CANCEL_FEE, LATE_CANCEL_HOURS,
-  MAX_CODE_TRIES, metres, openDispute, prevenuATemps, reglerAnnulation, releaseToWorker, REVIEW_HOURS, sur, yellowCard,
+  MAX_CODE_TRIES, metres, openDispute, prevenuATemps, reglerAnnulation, reglerMission, RETARD_MIN, REVIEW_HOURS, sur, yellowCard,
 } from "../_shared/common.ts";
 
 const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOString();
@@ -12,6 +12,9 @@ const deadline = () => new Date(Date.now() + REVIEW_HOURS * 3600_000).toISOStrin
 // Contrôle de position des photos : plus de 500 m de l'adresse, ou position absente → pas de paiement automatique
 const MAX_PHOTO_DISTANCE_M = 500;
 async function positionFlag(job: any): Promise<string | null> {
+  // Un travail fini en quelques minutes sur un créneau de plusieurs heures : le demandeur doit regarder avant de payer
+  const creneau = Date.parse(job.missions.slot_end) - Date.parse(job.missions.slot_start), duree = Date.now() - Date.parse(job.started_at ?? job.before_at);
+  if (duree < Math.min(creneau / 4, 30 * 60_000)) return `Mission terminée en ${Math.max(1, Math.round(duree / 60_000))} min pour un créneau de ${creneau < 3600_000 ? `${Math.round(creneau / 60_000)} min` : `${(creneau / 3600_000).toFixed(1).replace(".0", "").replace(".", ",")} h`}`;
   const pts = [[job.before_lat, job.before_lng], [job.after_lat, job.after_lng]];
   if (pts.some(([a, b]) => a == null || b == null)) return "Position absente sur une photo";
   const { data: p } = await admin.from("mission_private").select("lat, lng").eq("mission_id", job.mission_id).maybeSingle();
@@ -35,7 +38,7 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
 
   // Change la mission seulement si elle est encore dans l'état lu au départ
   const changer = async (x: Record<string, unknown>) => {
-    let q = admin.from("jobs").update(x).eq("id", job.id).eq("status", job.status);
+    let q = admin.from("jobs").update(x).eq("id", job.id).eq("status", job.status).is("decision", null);
     if (!job.started_at) q = q.is("started_at", null);
     const r = sur(await q.select("*"));
     if (!r?.length) throw new HttpError(409, "La mission vient de changer. Actualisez la page.");
@@ -62,6 +65,9 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
       if (!isWorker && !isRequester) throw new HttpError(403, "Action impossible.");
       if (!["awaiting_payment", "paid"].includes(job.status) || job.started_at)
         throw new HttpError(409, "Cette mission ne peut plus être annulée.");
+      // L'heure est passée, ou l'intervenant est déjà là : ce n'est plus une annulation (ni 30 % pour un absent, ni 70 % rendus sur un travail fait)
+      if (isRequester && job.status === "paid" && job.before_path) throw new HttpError(409, "L'intervenant est déjà sur place. En cas de souci, touchez « Signaler un problème ».");
+      if (isRequester && job.status === "paid" && Date.now() >= slotStart) throw new HttpError(409, "La mission devait déjà commencer. Si personne n'est venu, touchez « L'intervenant n'est pas venu » : c'est gratuit pour vous.");
       const late = slotStart - Date.now() < LATE_CANCEL_HOURS * 3600_000;
       const reason = String(body.reason ?? "").trim().slice(0, 500) || null;
       const fee = job.status === "paid" && isRequester && late ? Math.round(job.price_cents * LATE_CANCEL_FEE) : 0;
@@ -78,9 +84,18 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
       return json({ ok: true, fee_cents: fee, yellow_card: carton, red_card: red });
     }
 
+    // Le demandeur dit que personne n'est venu : l'intervenant a 2 h pour répondre, sinon release-due rembourse tout
+    case "absent": {
+      if (!isRequester || job.status !== "paid" || job.started_at || job.before_path) throw new HttpError(409, "L'intervenant a signalé son arrivée. En cas de souci, touchez « Signaler un problème ».");
+      if (Date.now() < slotStart + RETARD_MIN * 60_000) throw new HttpError(409, `Attendez ${RETARD_MIN} minutes après l'heure prévue.`);
+      if (!job.absence_signalee_at) { const h = new Date().toISOString(); await changer({ absence_signalee_at: h, absence_prevenu_at: job.absence_prevenu_at ?? h }); }
+      return json({ ok: true });
+    }
+
     // L'intervenant a déposé une photo dans le stockage : on enregistre l'heure du serveur et la position
     case "proof": {
       if (!isWorker || job.status !== "paid" || job.validation !== "photo") throw new HttpError(403, "Action impossible.");
+      if (Date.now() > slotEnd + CODE_GRACE_HOURS * 3600_000) throw new HttpError(409, "Le créneau est terminé depuis trop longtemps. Touchez « J'ai travaillé » ou écrivez à l'équipe.");
       const kind = body.kind === "after" ? "after" : "before";
       // La photo « avant » se prend en arrivant, donc avant d'appuyer sur Commencer.
       // La photo « après » ne se prend qu'une fois la mission commencée.
@@ -94,7 +109,14 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
       const path = String(body.path ?? "");
       if (!path.startsWith(`${job.id}/`)) throw new HttpError(400, "Fichier invalide.");
       const { data: f } = await admin.storage.from("proofs").list(String(job.id), { search: path.split("/")[1] });
-      if (!f?.length) throw new HttpError(400, "Photo introuvable, veuillez réessayer.");
+      const photo: any = f?.find((x: any) => x.name === path.slice(String(job.id).length + 1));
+      if (!photo) throw new HttpError(400, "Photo introuvable, veuillez réessayer.");
+      // La même image avant et après ne prouve rien
+      if (kind === "after") {
+        const { data: l } = await admin.storage.from("proofs").list(String(job.id), { search: job.before_path.split("/")[1] });
+        const avant: any = l?.find((x: any) => `${job.id}/${x.name}` === job.before_path), e = photo.metadata?.eTag;
+        if (path === job.before_path || (e && e === avant?.metadata?.eTag)) throw new HttpError(409, "C'est la même photo qu'avant la mission. Prenez-en une nouvelle.");
+      }
       await changer({
         [`${kind}_path`]: path, [`${kind}_at`]: new Date().toISOString(), [`${kind}_lat`]: lat, [`${kind}_lng`]: lng,
       });
@@ -143,7 +165,7 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
       const slotOver = Date.now() > Date.parse(job.missions.slot_end);
       if (!isRequester || !(job.status === "in_review" || (job.status === "paid" && slotOver)))
         throw new HttpError(409, "Rien à confirmer pour le moment.");
-      await releaseToWorker(job.id);
+      await reglerMission(job.id, "release", ["paid", "in_review"]);
       return json({ ok: true });
     }
 
@@ -152,6 +174,8 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
       if (!isRequester || !["paid", "in_review"].includes(job.status)) throw new HttpError(409, "Signalement impossible.");
       if (job.status === "in_review" && !job.position_flag && Date.parse(job.review_deadline) < Date.now())
         throw new HttpError(409, "Le délai de validation est dépassé.");
+      // Avant l'heure, on annule. Sinon « signaler » servirait à éviter les 30 % ou à bloquer l'argent des semaines à l'avance.
+      if (job.status === "paid" && !job.started_at && !job.before_path && Date.now() < slotStart) throw new HttpError(409, "La mission n'a pas commencé : annulez-la, ou écrivez à l'équipe dans Mon Confia.");
       const reason = String(body.reason ?? "").trim().slice(0, 1000);
       if (reason.length < 5) throw new HttpError(400, "Expliquez le problème en quelques mots.");
       await openDispute(job.id, reason, user.id);
@@ -161,6 +185,7 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
     // L'intervenant peut aussi ouvrir un litige (ex. le demandeur refuse de donner le code)
     case "worker_report": {
       if (!isWorker || job.status !== "paid") throw new HttpError(409, "Signalement impossible.");
+      if (!job.started_at && !job.before_path && Date.now() < slotStart) throw new HttpError(409, "La mission n'a pas commencé : annulez-la, ou écrivez à l'équipe dans Mon Confia.");
       const reason = String(body.reason ?? "").trim().slice(0, 1000);
       if (reason.length < 5) throw new HttpError(400, "Expliquez le problème en quelques mots.");
       await openDispute(job.id, reason, user.id);

@@ -126,18 +126,30 @@ Deno.serve(suivi(VERSION, async (req) => {
     }
     // Créneau terminé sans « Commencer »
     if (ev.type === "absence_alerte") {
-      const { data: j } = await admin.from("jobs").select("worker, status, started_at, missions(title)").eq("id", ev.id).single();
-      if (j?.status === "paid" && !j.started_at) await send(j.worker, "Avez-vous fait cette mission ?", [
-        `Vous n'avez pas touché « Commencer » pour « ${esc((j as any).missions.title)} ». Si vous avez travaillé, dites-le dans les 2 heures : sinon le demandeur sera remboursé.`,
+      const { data: j } = await admin.from("jobs").select("worker, status, started_at, absence_signalee_at, missions(title)").eq("id", ev.id).single();
+      if (j?.status === "paid" && !j.started_at) await send(j.worker, j.absence_signalee_at ? "Le demandeur dit que vous n'êtes pas venu" : "Avez-vous fait cette mission ?", [
+        `${j.absence_signalee_at ? "Le demandeur vous attend et ne vous voit pas. " : ""}Vous n'avez pas touché « Commencer » pour « ${esc((j as any).missions.title)} ». Si vous avez travaillé, dites-le dans les 2 heures : sinon le demandeur sera remboursé.`,
       ], "J'ai travaillé", `travail-${ev.id}`);
+    }
+    if (ev.type === "carton" || ev.type === "exclusion") {
+      const ex = ev.type === "exclusion";
+      await send(ev.id, ex ? "Votre compte Confia est exclu" : "Vous recevez un carton jaune", [
+        ex ? "L'équipe Confia a <b>exclu votre compte</b>. Vos missions à venir sont annulées et vos demandes retirées." : "L'équipe Confia vous donne un <b>carton jaune</b> : pas de candidature pendant 48 h. Au 2e en 12 mois, le compte est exclu.",
+        `Raison : « ${esc(ev.motif)} »`, "Vous n'êtes pas d'accord ? Écrivez-nous à contact@service-confia.com : une personne relira la décision.",
+      ], "Voir mon profil", "profil");
+    }
+    if (ev.type === "adresse_corrigee") {
+      const { data: j } = await admin.from("jobs").select("worker, status, missions(title)").eq("id", ev.id).single();
+      if (j?.status === "paid") await send(j.worker, "L'adresse de la mission a changé", [`Le demandeur a corrigé l'adresse de « ${esc((j as any).missions.title)} ». Regardez-la avant de partir.`], "Voir l'adresse", `travail-${ev.id}`);
     }
     if (ev.type === "job_started") {
       const { data: j } = await admin.from("jobs").select("requester, worker, missions(title)").eq("id", ev.id).single();
       if (j) await send(j.requester, "La mission a commencé", [`${esc(await firstName(j.worker))} vient de commencer « ${esc((j as any).missions.title)} ».`], "Suivre la mission", "suivi", { quiet: true });
     }
     if (ev.type === "offer_refused") {
-      const { data: o } = await admin.from("offers").select("worker, status, missions(title)").eq("id", ev.id).single();
-      if (o?.status === "refused") await send(o.worker, "Candidature non retenue", [`Le demandeur a fait un autre choix pour « ${esc((o as any).missions.title)} ». D'autres missions vous attendent.`], "Voir les missions", "missions", { quiet: true });
+      const { data: o } = await admin.from("offers").select("worker, status, missions(title, status)").eq("id", ev.id).single();
+      const fin = ["cancelled", "closed"].includes((o as any)?.missions?.status);
+      if (o?.status === "refused") await send(o.worker, fin ? "Demande retirée" : "Candidature non retenue", [`${fin ? `La demande « ${esc((o as any).missions.title)} » n'est plus en ligne.` : `Le demandeur a fait un autre choix pour « ${esc((o as any).missions.title)} ».`} D'autres missions vous attendent.`], "Voir les missions", "missions", { quiet: true });
     }
     if (ev.type === "address") {
       const { data: p } = await admin.from("profiles_private").select("address_status").eq("id", ev.id).single();
@@ -304,6 +316,15 @@ Deno.serve(suivi(VERSION, async (req) => {
             await send(j.worker, `Mission annulée : « ${j.missions.title} »`, ["Elle a été payée trop près du début. Vous n'avez <b>aucun carton</b>."]);
           } else if (j.cancel_reason === "paiement_tardif") {
             await send(j.requester, `Paiement remboursé : « ${j.missions.title} »`, ["Votre paiement est arrivé après le début du créneau. Il est <b>remboursé en totalité</b>. Vous pouvez republier votre demande."], "Publier une demande", "publier");
+          } else if (j.cancel_reason === "non_paye") {
+            const { data: m } = await admin.from("missions").select("status").eq("id", j.mission_id).single();
+            await send(j.worker, `Mission non confirmée : « ${j.missions.title} »`, ["Le demandeur n'a pas payé à temps. Vous êtes libre sur ce créneau. <b>Ne vous déplacez pas.</b>"], "Voir les missions", "missions");
+            await send(j.requester, `Réservation expirée : « ${j.missions.title} »`, [m?.status === "open" ? "Vous n'avez pas payé à temps : votre demande est de nouveau en ligne, avec ses candidats." : "Vous n'avez pas payé à temps : votre demande est fermée."]);
+          } else if (["intervenant_exclu", "justificatif_refuse", "demandeur_exclu"].includes(j.cancel_reason)) {
+            const paye = j.paid_at ? " Vous êtes <b>remboursé en totalité</b>." : "";
+            if (j.cancel_reason === "demandeur_exclu") await send(j.worker, `Mission annulée : « ${j.missions.title} »`, ["L'équipe Confia a annulé cette mission. <b>Ne vous déplacez pas.</b> Vous n'avez aucun carton."], "Voir les missions", "missions");
+            else await send(j.requester, `Mission annulée : « ${j.missions.title} »`, [`L'intervenant prévu n'est plus disponible sur Confia. <b>Ne lui ouvrez pas.</b>${paye} Votre demande est remise en ligne.`]);
+            if (j.cancel_reason === "justificatif_refuse") await send(j.worker, `Mission annulée : « ${j.missions.title} »`, ["Votre justificatif de domicile a été refusé : cette mission est annulée, sans carton. Renvoyez un justificatif pour recommencer."], "Envoyer un document", "inscription");
           } else if (j.cancelled_by) {
             await send(byWorker ? j.requester : j.worker, `Mission annulée : « ${j.missions.title} »`, [
               byWorker ? "L'intervenant a annulé la mission. Vous êtes <b>remboursé</b>, et votre demande est remise en ligne pour trouver quelqu'un d'autre."

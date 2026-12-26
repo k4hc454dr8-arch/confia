@@ -11,6 +11,8 @@ Deno.serve(suivi(VERSION, handler(async (req) => {
   const job = await lire();
   if (!job || job.requester !== user.id) throw new HttpError(404, "Mission introuvable.");
   if (job.status !== "awaiting_payment") throw new HttpError(409, job.status === "cancelled" ? "Cette mission a été annulée." : "Déjà payée.");
+  const w: any = sur(await admin.from("profiles").select("excluded, closed_at").eq("id", job.worker).single());
+  if (w.excluded || w.closed_at) throw new HttpError(409, "Cet intervenant n'est plus sur Confia. Annulez et choisissez quelqu'un d'autre.");
   if (Date.parse(job.missions.slot_start) <= Date.now()) throw new HttpError(409, "Le créneau est déjà commencé : publiez une nouvelle demande.");
 
   // Une seule page de paiement par mission : on rouvre celle qui existe
