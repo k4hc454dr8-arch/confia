@@ -16,8 +16,9 @@ Deno.test({ name: `Missions jouées au hasard (graine ${graine})`, sanitizeOps: 
     l.push({ d, w, v, m, j, cat, s: await B.session(j, d), h: debut });
   }
   const act = (x: any, u: string, action: string, y = {}) => B.appel("job-action", { job_id: x.j, action, ...y }, u);
+  const aRenvoyer: any[] = []; // quand Confia répond « erreur », Stripe renvoie son message pendant 3 jours
   const gestes: Record<string, (x: any) => Promise<unknown>> = {
-    payer: (x) => B.payer(x.s), annulerD: (x) => act(x, x.d, "cancel"), annulerI: (x) => act(x, x.w, "cancel"), absent: (x) => act(x, x.d, "absent"),
+    payer: async (x) => { const p: any = await B.payer(x.s); if (p && p.statut !== 200) aRenvoyer.push(p.session); }, annulerD: (x) => act(x, x.d, "cancel"), annulerI: (x) => act(x, x.w, "cancel"), absent: (x) => act(x, x.d, "absent"),
     avant: (x) => { B.fichiers.add(`proofs/${x.j}/a.jpg`); return act(x, x.w, "proof", { kind: "before", path: `${x.j}/a.jpg`, lat: 45.76, lng: 4.85 }); }, commencer: (x) => act(x, x.w, "start", un([{ lat: 45.76, lng: 4.85 }, { lat: 48, lng: 2 }, {}])),
     apres: (x) => { B.fichiers.add(`proofs/${x.j}/b.jpg`); return act(x, x.w, "proof", { kind: "after", path: `${x.j}/b.jpg`, lat: 45.76, lng: 4.85 }); }, terminer: (x) => act(x, x.w, "submit"),
     code: async (x) => act(x, x.w, "code", { code: un([(await sql`select code from job_secrets where job_id = ${x.j}`)[0].code, "0000"]) }),
@@ -36,6 +37,7 @@ Deno.test({ name: `Missions jouées au hasard (graine ${graine})`, sanitizeOps: 
   }
   // Tout le monde s'arrête, Stripe remarche, le temps passe, l'équipe tranche ce qui reste
   S.panne = null; S.lenteur = 0;
+  for (const s of aRenvoyer) egal(await B.webhook("checkout.session.completed", s), 200);
   for (const x of l) await B.creneau(x.m, -200, -198);
   await sql`update jobs set review_deadline = now() - interval '1 day' where review_deadline is not null`; await sql`update jobs set ended_at = now() - interval '3 days' where ended_at is not null`; await sql`update jobs set decision_at = now() - interval '1 hour' where decision is not null`;
   for (let i = 0; i < 3; i++) { await B.appel("release-due", {}); for (const z of await sql`select id from disputes where status = 'open'`) await B.appel("admin-decide", { dispute_id: z.id, decision: un(["pay_worker", "refund", "split"]) }, a); }
