@@ -1,7 +1,8 @@
 // L'argent ne peut pas rester plus de 90 jours sur le compte Stripe d'un intervenant (règle Stripe, France).
 // L'intervenant peut virer son argent quand il veut. S'il l'oublie, cette fonction (chaque jour) le vire au bout de
 // `virement_auto_jours` (réglage, 75 au plus pour garder 15 jours de marge). Compte fermé : dès que l'argent est disponible,
-// sauf mission récente, litige ou contestation bancaire (au plus tard à 75 jours, à cause de la règle de Stripe).
+// mais pas dans les 14 jours qui suivent une mission payée. Une somme contestée à la banque est retenue, elle seule (voir retenue.ts).
+import { retenue } from "../_shared/retenue.ts";
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -16,7 +17,7 @@ async function stripe(account: string, method: string, path: string, form?: Reco
   const r = await fetch(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", "Stripe-Account": account,
+      Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", ...(account ? { "Stripe-Account": account } : {}),
       ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}), ...(idem ? { "Idempotency-Key": idem } : {}),
     },
     body: form ? new URLSearchParams(form).toString() : undefined,
@@ -87,24 +88,25 @@ Deno.serve(suivi(VERSION, async (req) => {
       const actif = await peutRecevoir(p.stripe_account_id!);
       if (actif !== null && actif !== !!p.payouts_enabled) { p.payouts_enabled = actif; if (!body.dry) await db.from("profiles_private").update({ payouts_enabled: actif }).eq("id", p.id); }
       const b = await stripe(p.stripe_account_id!, "GET", "balance");
-      const dispo = eur(b.available), attente = eur(b.pending);
-      if (dispo + attente <= 0) continue;
-      const { debut, dernier } = await depuis(p.stripe_account_id!);
+      const attente = eur(b.pending), brut = eur(b.available);
+      if (brut + attente <= 0) continue;
+      const r = await retenue(db, (c) => stripe("", "GET", c), p.id), dispo = Math.max(0, Math.min(brut, brut + attente - r.total));
+      const { debut: premier, dernier } = await depuis(p.stripe_account_id!);
+      // Somme libérée après une contestation et jamais virée depuis : elle attend depuis son versement, même si d'autres virements sont partis
+      const attendent = [...(premier ? [premier] : []), ...r.liberees.filter((l) => l.libre > dernier).map((l) => l.verse)];
+      const debut = attendent.length ? Math.min(...attendent) : null;
       const ferme = !!(p as any).profiles?.closed_at, AUTO = ferme ? 0 : Number(jours) * JOUR, RAPPEL = AUTO > 21 * JOUR ? AUTO - 15 * JOUR : AUTO;
       if (!debut) continue;
       const age = now - debut;
       if (body.dry) { out.push({ id: p.id, jours: Math.round(age / JOUR), dispo, attente, banque: !!p.payouts_enabled }); continue; }
       if (age < RAPPEL) continue;
-      if (ferme) {
-        const { data: raison, error: e3 } = await db.rpc("virement_ferme_bloque", { p_user: p.id });
+      if (ferme && age < 75 * JOUR) {
+        const { data: recente, error: e3 } = await db.rpc("mission_payee_recente", { p_user: p.id });
         if (e3) throw e3;
-        if (raison && age < 75 * JOUR) {
-          if (raison !== "mission_recente") await db.rpc("alerter", { p_genre: "compte_ferme_bloque", p_ref: p.id, p_message: `Compte fermé : ${((dispo + attente) / 100).toFixed(2).replace(".", ",")} € retenus (${raison === "contestation" ? "contestation bancaire" : "litige"}). Si cet argent doit revenir à Confia, reprenez-le dans Stripe : il part tout seul dans ${Math.ceil((75 * JOUR - age) / JOUR)} jours.` });
-          out.push({ id: p.id, action: "retenu", raison });
-          continue;
-        }
-        await db.rpc("alerte_finie", { p_genre: "compte_ferme_bloque", p_ref: p.id });
+        if (recente) { out.push({ id: p.id, action: "retenu", raison: "mission_recente" }); continue; }
       }
+      if (ferme && r.total) await db.rpc("alerter", { p_genre: "compte_ferme_bloque", p_ref: p.id, p_message: `Compte fermé : ${(r.total / 100).toFixed(2).replace(".", ",")} € contestés à la banque sont retenus. Si cet argent doit revenir à Confia, reprenez-le dans Stripe : il part tout seul 75 jours après son versement.` });
+      else await db.rpc("alerte_finie", { p_genre: "compte_ferme_bloque", p_ref: p.id });
 
       // un seul message par semaine et par personne
       const prevenu = p.payout_warned_at ? (now - Math.floor(new Date(p.payout_warned_at).getTime() / 1000)) : Infinity;

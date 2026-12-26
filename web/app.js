@@ -586,15 +586,16 @@ V.argent = async () => {
   if (!isVerified()) return need('voir votre porte-monnaie');
   const back = `<a class="back" href="#profil">← Profil</a><h2>Mon porte-monnaie</h2>`;
   if (!S.priv?.payouts_enabled) return `${back}<div class="lock"><span>Votre argent</span><div class="big">${eur(0)}</div></div><p>L'argent des missions que vous faites arrivera ici. Pour postuler et être payé, ajoutez d'abord votre compte bancaire.</p><a class="btn big-go" href="#versements">Continuer</a><p class="tiny" style="margin-top:16px"><b>Vous attendez un remboursement ?</b> Il ne passe pas par ici : il revient ${CARTE}.</p>`;
-  const w = await fn('wallet'), total = w.available + w.pending;
+  const w = await fn('wallet'), total = w.total ?? w.available + w.pending;
   const day = t => new Date(t * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   const PST = { paid: '✓ Envoyé', pending: 'En cours', in_transit: 'En route', failed: 'Échoué, argent rendu', canceled: 'Annulé' };
   return `${back}
   <div class="lock"><span>Votre argent</span><div class="big">${eur(total)}</div></div>
+  ${w.retenu ? `<div class="card"><b>${eur(w.retenu)} retenus</b><p class="tiny">Un demandeur conteste ce paiement auprès de sa banque. Cette somme attend la réponse de la banque, 75 jours au plus. Le reste de votre argent est libre.</p></div>` : ''}
   ${w.instant >= 40 ? `<button class="btn big-go" data-a="payout" data-x="instant" data-k="${w.instant}-${w.instant_fee || 0}">⚡ Virer ${eur(w.instant)} tout de suite</button><p class="tiny">Sur votre compte bancaire, en général en moins de 30 minutes.${w.instant_fee ? ` <b>Frais : ${eur(w.instant_fee)}</b>, déjà retirés de ce montant.` : ''}</p>` : ''}
   ${w.available >= 100 ? `<button class="btn alt" data-a="payout" data-x="standard" data-k="${w.available}">Virement classique : ${eur(w.available)}</button><p class="tiny"><b>Gratuit.</b> Arrive en quelques jours ouvrés.</p>` : ''}
   ${!total ? '<p class="mut">Rien pour le moment. L\'argent de vos missions validées arrivera ici.</p>'
-    : w.instant < 40 && w.available < 100 ? `<div class="card"><b>Paiement en cours de traitement</b><p class="tiny">${w.next ? `Vous pourrez virer cet argent à partir du ${day(w.next)}.` : 'Vous pourrez bientôt virer cet argent.'} C'est le temps que le paiement par carte du demandeur soit encaissé.</p></div>`
+    : total <= (w.retenu || 0) ? '' : w.instant < 40 && w.available < 100 ? `<div class="card"><b>Paiement en cours de traitement</b><p class="tiny">${w.next ? `Vous pourrez virer cet argent à partir du ${day(w.next)}.` : 'Vous pourrez bientôt virer cet argent.'} C'est le temps que le paiement par carte du demandeur soit encaissé.</p></div>`
     : w.available < 100 && w.instant_fee ? `<p class="tiny">Virement classique gratuit${w.next ? ` à partir du ${day(w.next)}` : ' bientôt disponible'}.</p>`
     : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
   ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
@@ -912,7 +913,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <div class="card"><h3>10. Responsabilité</h3><p>Confia vérifie l'identité et le domicile de ses membres, mais ne peut pas garantir la qualité d'une prestation ni le comportement d'une personne. Le demandeur et l'intervenant restent responsables l'un envers l'autre.</p>
 <p>Chacun reste responsable des dommages qu'il cause. Il est fortement conseillé à l'intervenant de disposer d'une assurance responsabilité civile.</p>
 <p>Confia s'efforce d'assurer un service continu, sans pouvoir le garantir en cas de panne ou de maintenance.</p></div>
-<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie. L'argent qui y reste est viré sur votre compte bancaire 14 jours après votre dernière mission payée. En cas de contestation bancaire ou de litige, il est retenu jusqu'à la réponse, et 75 jours au plus.</p></div>
+<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie. L'argent qui y reste est viré sur votre compte bancaire 14 jours après votre dernière mission payée. Si un demandeur conteste un paiement auprès de sa banque, la somme contestée est retenue dans le porte-monnaie jusqu'à la réponse, et 75 jours au plus.</p></div>
 <div class="card"><h3>12. Modification et droit applicable</h3><p>Ces conditions peuvent être modifiées. Les membres sont prévenus avant l'entrée en vigueur des changements. Le droit français s'applique. En cas de litige, une solution amiable est recherchée en priorité, notamment par la médiation indiquée dans les mentions légales.</p></div>`;
 
 V.profil = async () => {
@@ -1685,7 +1686,7 @@ const A = {
       <p><b>Ce qui est effacé :</b> votre nom, votre téléphone, votre date et votre lieu de naissance, votre adresse, votre justificatif de domicile, votre photo, votre pseudo, vos messages privés et vos amis.</p>
       <p><b>Ce qui reste :</b> les factures des missions terminées, que la loi oblige à conserver, et vos messages dans le chat public, qui ne seront plus reliés à votre nom.</p>
       <p><b>C'est définitif.</b> Vous ne pourrez plus vous connecter avec cette adresse e-mail.</p>
-      <p class="tiny">Si de l'argent vous attend dans votre porte-monnaie, virez-le avant de fermer. Sinon, il part vers votre banque 14 jours après votre dernière mission payée, ou après la fin d'une contestation.</p>
+      <p class="tiny">Si de l'argent vous attend dans votre porte-monnaie, virez-le avant de fermer. Sinon, il part vers votre banque 14 jours après votre dernière mission payée, sauf une somme contestée à la banque, qui attend la réponse.</p>
       <label for="cfm">Écrivez FERMER pour confirmer</label><input id="cfm" autocapitalize="characters" autocomplete="off" placeholder="FERMER">
       <button class="btn red" data-a="closeGo">Fermer définitivement mon compte</button>`);
   },

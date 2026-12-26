@@ -57,7 +57,7 @@ t("L7. Inscription : changer d'email ne remet pas le compteur à zéro si le té
 });
 t("L8. Un membre ne peut ni lire ni vider les compteurs, ni changer les réglages", async () => {
   const u = await B.membre(); for (const x of ["identite_essais", "app_config"]) { egal((await B.api(u, "GET", x)).ok, false); egal((await B.api(u, "DELETE", x + "?id=not.is.null")).ok, false); }
-  for (const [f, b] of [["identite_essai", { p_cles: ["a"], p_connexion: null }], ["identite_envoi", { p_session: "a", p_message: "b", p_rate: true }], ["identite_compte", { p_cles: ["a"] }], ["reglage", { p_cle: "cron_secret", p_defaut: 1, p_min: 0, p_max: 9 }], ["sauvegarde_ok", {}], ["virement_ferme_bloque", { p_user: u }], ["relance_litiges", {}]] as [string, unknown][]) egal((await B.rpc(u, f, b)).ok, false, f);
+  for (const [f, b] of [["identite_essai", { p_cles: ["a"], p_connexion: null }], ["identite_envoi", { p_session: "a", p_message: "b", p_rate: true }], ["identite_compte", { p_cles: ["a"] }], ["reglage", { p_cle: "cron_secret", p_defaut: 1, p_min: 0, p_max: 9 }], ["sauvegarde_ok", {}], ["mission_payee_recente", { p_user: u }], ["copie_ouvrir", {}], ["copie_comptes", { p_table: "users" }], ["copie_ticket_ok", { p_ticket: "a" }], ["relance_litiges", {}]] as [string, unknown][]) egal((await B.rpc(u, f, b)).ok, false, f);
 });
 t("L9. Stripe envoie deux fois le même message : compté une fois ; identité validée : acceptée comme avant", async () => {
   const u = await B.membre({ verifie: false }); await ouvrir(u); const i = await page(u); const [{ a }] = await sql`select identite_envoi(${i}, 'evt_x', false) a`; await sql`select identite_envoi(${i}, 'evt_x', false)`; egal(a, false); egal((await sql`select envois from identite_essais`)[0].envois, ["evt_x"]);
@@ -130,14 +130,36 @@ t("V5. Compte fermé avec une mission payée récemment : l'argent attend 14 jou
   const { w, j } = await B.payee({ debut: -1, fin: 1 }), c = "acct_" + w.slice(0, 8); await sql`update jobs set status = 'released', transfer_id = 'tr', closed_at = now() - interval '13 days' where id = ${j}`; await sql`update profiles set closed_at = now() where id = ${w}`;
   S.soldes.set(c, 4000); S.mouvements.set(c, [{ id: "x", type: "payment", amount: 4000, created: jour(13), available_on: jour(12) }]); egal(await passe(c), []); await sql`update jobs set closed_at = now() - interval '14 days 1 hour' where id = ${j}`; egal(await passe(c), [4000]);
 });
-t("V6. Compte fermé avec une contestation bancaire ouverte ou perdue : retenu, administrateur prévenu ; gagnée : viré ; 75 jours au plus", async () => {
-  const { w, j } = await B.payee({ debut: -1, fin: 1 }), c = "acct_" + w.slice(0, 8), age = (n: number) => S.mouvements.set(c, [{ id: "x", type: "payment", amount: 4000, created: jour(n), available_on: jour(n) }]);
-  await sql`update jobs set status = 'released', transfer_id = 'tr', closed_at = now() - interval '40 days', banque = 'ouverte' where id = ${j}`; S.soldes.set(c, 4000); age(40);
-  egal(await passe(c), [4000]); S.idem.clear(); // compte ouvert : règle normale
-  await sql`update profiles set closed_at = now() where id = ${w}`; egal(await passe(c), []); egal((await B.alertes("compte_ferme_bloque")).filter((x: any) => x.ref === w).length, 1);
-  await sql`update jobs set banque = 'perdue' where id = ${j}`; egal(await passe(c), []);
-  await sql`update jobs set banque = 'gagnee' where id = ${j}`; egal(await passe(c), [4000]); egal((await B.alertes("compte_ferme_bloque")).filter((x: any) => x.ref === w).length, 0);
-  await sql`update jobs set banque = 'ouverte' where id = ${j}`; S.idem.clear(); age(76); egal(await passe(c), [4000]);
+// Deux missions payées ; la première est contestée à la banque
+const conteste = async (ages = [40, 30]) => {
+  const x = await B.payee({ debut: -1, fin: 1 }), c = "acct_" + x.w.slice(0, 8), pi = "pi_" + crypto.randomUUID(); // les numéros du faux Stripe repartent de zéro à chaque fichier de tests
+  await sql`update jobs set payment_intent_id = ${pi} where id = ${x.j}`;
+  const tr = { id: "tr_c" + x.j, object: "transfer", amount: 4250, amount_reversed: 0, destination: c }; S.virements.push(tr);
+  await sql`update jobs set status = 'released', transfer_id = ${tr.id}, closed_at = ${new Date(Date.now() - ages[0] * 864e5)} where id = ${x.j}`;
+  S.soldes.set(c, 6250); S.mouvements.set(c, [{ id: "b", type: "payment", amount: 2000, created: jour(ages[1]), available_on: jour(ages[1]) }, { id: "a", type: "payment", amount: 4250, created: jour(ages[0]), available_on: jour(ages[0]) }]);
+  const banque = (etat: "created" | "closed", status: string) => B.webhook("charge.dispute." + etat, { id: "dp" + x.j, object: "dispute", payment_intent: pi, amount: 5000, status });
+  const retirer = async () => { S.autoPayouts.length = 0; S.idem.clear(); const r = await B.appel("wallet", { action: "payout", method: "standard" }, x.w); return r.status === 200 ? S.autoPayouts[0].amount : r.status; };
+  return { ...x, c, tr, banque, retirer };
+};
+t("V6. Paiement contesté : seule la somme contestée est retenue, le reste se vire ; gagnée : tout se libère", async () => {
+  const x = await conteste(); await x.banque("created", "needs_response"); const v = (await B.appel("wallet", {}, x.w)).d; egal([v.total, v.retenu, v.available], [6250, 4250, 2000]);
+  egal(await x.retirer(), 2000); S.soldes.set(x.c, 4250); S.payouts.set(x.c, [{ id: "p", status: "paid", created: jour(0) - 60 }]); egal(await x.retirer(), 409); egal(await passe(x.c), []);
+  await x.banque("closed", "won"); egal(await passe(x.c), [4250]); egal(await x.retirer(), 4250); // la somme libérée n'est pas oubliée par le virement automatique
+});
+t("V6b. Contestation perdue : retenue le temps de la reprendre ; reprise dans Stripe : le reste est libre ; 75 jours au plus", async () => {
+  const x = await conteste(); await x.banque("created", "needs_response"); await x.banque("closed", "lost"); egal(await x.retirer(), 2000); egal(await passe(x.c), [2000]);
+  x.tr.amount_reversed = 4250; S.soldes.set(x.c, 2000); egal(await x.retirer(), 2000);
+  const y = await conteste([76, 30]); await y.banque("created", "needs_response"); egal(await y.retirer(), 6250);
+});
+t("V6c. Compte fermé : la somme contestée reste, le reste part, l'administrateur est prévenu. Stripe muet : rien ne part", async () => {
+  const x = await conteste(); await x.banque("created", "needs_response"); await sql`update profiles set closed_at = now() where id = ${x.w}`;
+  S.panne = /GET transfers/; egal(await passe(x.c), []); S.panne = null; egal(await passe(x.c), [2000]); egal((await B.alertes("compte_ferme_bloque")).filter((a: any) => a.ref === x.w).length, 1);
+});
+t("S1. Documents de la copie : seulement avec le bon ticket, pendant 2 h, et en lecture", async () => {
+  B.fichiers.add("proofs/9/a.jpg"); const lire = (ticket: string, b: unknown = { dossier: "proofs", nom: "9/a.jpg" }, m = "POST") => B.appel("copie-fichier", b, undefined, m, { "x-ticket": ticket });
+  egal((await lire("")).status, 401); egal((await lire("a".repeat(64))).status, 401); const [{ t: k }] = await sql`select copie_ouvrir() t`;
+  const r = await lire(k); egal([r.status, r.d], [200, "contenu de proofs/9/a.jpg"]); egal((await lire(k, { dossier: "proofs", nom: "rien.jpg" })).status, 404); egal((await lire(k, {})).status, 400); egal((await lire(k, {}, "DELETE")).status, 401);
+  await sql`update copie_ticket set expire_at = now() - interval '1 second'`; egal((await lire(k)).status, 401); assert(!JSON.stringify(await sql`select * from copie_ticket`).includes(k)); assert(B.fichiers.has("proofs/9/a.jpg"));
 });
 t("V4. Sans compte bancaire valide : pas de virement, un message par semaine", async () => {
   const { w, c } = await riche([[15]]); S.restreints.add(c); egal(await passe(c), []); egal((await sql`select payout_warned_at from profiles_private where id = ${w}`)[0].payout_warned_at !== null, true); S.restreints.delete(c);

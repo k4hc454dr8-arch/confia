@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prouve que la copie de secours se restaure : base remplie de fausses données -> copie chiffrée -> base vide -> tout comparer.
 Usage : sauvegarde.py <dossier de travail du banc déjà démarré, PostgREST arrêté>"""
-import hashlib, http.server, os, pathlib, random, subprocess, sys, tempfile, threading, urllib.parse
+import hashlib, http.server, json, os, pathlib, random, subprocess, sys, tempfile, threading, urllib.parse
 R = pathlib.Path(__file__).resolve().parent.parent; OUTIL = [sys.executable, str(R / 'outils/sauvegarde.py')]
 SRC, CIB = 'postgres://postgres@127.0.0.1:55432/postgres', 'postgres://postgres@127.0.0.1:55432/cible'
 ko = 0
@@ -22,7 +22,15 @@ class H(http.server.BaseHTTPRequestHandler):
         if panne['n'] > 0: panne['n'] -= 1; return self.rep(503)
         s = recus if self.headers.get('Host', '').startswith('localhost') else docs
         self.rep(200, s[self.cle()]) if self.cle() in s else self.rep(400)
-    def do_POST(self): recus[self.cle()] = self.rfile.read(int(self.headers['Content-Length'])); self.rep(200, b'{}')
+    def do_POST(self):
+        corps = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path == '/functions/v1/copie-fichier':  # la vraie fonction est essayée dans limites.test.ts (S1)
+            if panne['n'] > 0: panne['n'] -= 1; return self.rep(503)
+            if panne.get('refus') or q(SRC, f"select public.copie_ticket_ok('{self.headers.get('x-ticket')}')") != 't': return self.rep(401)
+            b = json.loads(corps); n = f"{b['dossier']}/{b['nom']}"
+            return self.rep(200, docs[n]) if n in docs else self.rep(404)
+        if self.headers.get('Authorization') != 'Bearer cle-de-test': return self.rep(400)
+        recus[self.cle()] = corps; self.rep(200, b'{}')
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 ANCIEN, NOUVEAU = f'http://127.0.0.1:{srv.server_port}', f'http://localhost:{srv.server_port}'
 PHRASE = 'une phrase de test longue et sans valeur 42'
@@ -54,8 +62,15 @@ for i, (b, n, debut) in enumerate([('address-docs', 'a/justificatif.pdf', b'%PDF
 # 2. Le compte de lecture : il lit tout, il n'écrit rien
 q(SRC, "alter role sauvegarde login password 'banc'"); LECT = 'postgres://sauvegarde:banc@127.0.0.1:55432/postgres'
 ck('le compte de lecture voit toutes les personnes', q(LECT, 'select count(*) from public.profiles_private') == str(N))
-for s in ['delete from public.jobs', "update public.profiles set is_admin = true", 'delete from auth.users', 'delete from storage.objects', 'create table public.x(a int)', "select public.tache_ok('menage')"]:
+for s in ['delete from public.jobs', "update public.profiles set is_admin = true", 'delete from auth.users', 'delete from storage.objects', 'create table public.x(a int)', "select public.tache_ok('menage')", 'truncate public.jobs', "select public.veille()"]:
     ck(f'le compte de lecture ne peut pas : {s[:38]}', q(LECT, 'set default_transaction_read_only = off; ' + s, bon=False).returncode != 0)
+
+for t in ['public.app_config', 'public.copie_ticket', 'auth.users', 'auth.identities', 'auth.sessions', 'cron.job', 'net.http_request_queue']:
+    ck(f'le compte de lecture ne voit pas : {t}', q(LECT, f'select * from {t}', bon=False).returncode != 0)
+ck('aucun droit d\'écriture nulle part dans la base', q(SRC, """select count(*) from pg_class c join pg_namespace n on n.oid = relnamespace where relkind in ('r','p','v') and nspname not in ('pg_catalog','information_schema','net','cron')
+  and nspname !~ '^pg_' and has_schema_privilege('sauvegarde', n.oid, 'usage') and has_table_privilege('sauvegarde', c.oid, 'insert, update, delete, truncate')""") == '0')
+q(SRC, 'create table public.table_future(a int); insert into table_future values (1)'); ck('une table ajoutée plus tard sera copiée aussi', q(LECT, 'select count(*) from public.table_future') == '1'); q(SRC, 'drop table public.table_future')
+ck('les comptes sont lus sans mot de passe', q(LECT, "select count(*) filter (where c->>'encrypted_password' = '')||'/'||count(*) from public.copie_comptes('users') c") == f'{N}/{N}')
 
 with tempfile.TemporaryDirectory() as T:
     T = pathlib.Path(T)
@@ -64,6 +79,7 @@ with tempfile.TemporaryDirectory() as T:
     f = f[0]; brut = f.read_bytes()
     ck('le fichier est chiffré : aucun nom, email ou document lisible dedans', not any(x in brut for x in [b'Dupont', b'exemple.fr', b'%PDF', b'profiles']) and 'AES256' in subprocess.run(['gpg', '--list-packets', '--batch', '--passphrase', 'non', '--pinentry-mode', 'loopback', str(f)], capture_output=True, text=True).stderr)
     ck('rien de personnel dans ce que le robot affiche', not any(x in s for x in ['Dupont', 'exemple.fr', 'Zo', PHRASE, 'banc@']))
+    ck('le ticket est fermé après la copie', q(SRC, 'select count(*) from copie_ticket') == '0')
     ck('la veille sait que la copie est faite', q(SRC, "select derniere_reussite > now() - interval '1 minute' and max_heures = 36 from taches where nom='sauvegarde'") == 't')
     q(SRC, "update taches set derniere_reussite = now() - interval '37 hours' where nom='sauvegarde'; select veille()"); ck('aucune copie depuis 37 h : alerte', q(SRC, "select count(*) from alertes where genre='tache_muette' and ref='sauvegarde' and fermee_at is null") == '1')
     # 4. Tout ce qui doit être refusé
@@ -71,7 +87,7 @@ with tempfile.TemporaryDirectory() as T:
     for nom, x in [('un octet changé au milieu', brut[:len(brut)//2] + bytes([brut[len(brut)//2] ^ 1]) + brut[len(brut)//2+1:]), ('fichier coupé', brut[:-5000]), ('fichier vide', b'')]:
         (T / 'x.gpg').write_bytes(x); ck(f'{nom} : refusé', outil('verifier', T / 'x.gpg')[0] == 1)
     ck('phrase trop courte : refusée', outil('faire', T / 'd', phrase='court')[0] == 1)
-    ck('mauvaise clé du stockage : la copie échoue au lieu d\'oublier les documents', outil('faire', T / 'd', cle='fausse')[0] == 1 and not list(T.glob('d/*')))
+    panne['refus'] = 1; ck('ticket refusé : la copie échoue au lieu d\'oublier les documents', outil('faire', T / 'd')[0] == 1 and not list(T.glob('d/*'))); panne['refus'] = 0
     perdu = docs.pop('proofs/1/avant.jpg'); ck('un document manquant : la copie échoue', outil('faire', T / 'd')[0] == 1); docs['proofs/1/avant.jpg'] = perdu
     ck('stockage en panne : la copie échoue', (panne.update(n=99), outil('faire', T / 'd')[0] == 1, panne.update(n=0))[1])
     ck('sans droit de lecture : la copie échoue', outil('faire', T / 'd', base='postgres://authenticator:banc@127.0.0.1:55432/postgres')[0] == 1)
@@ -83,9 +99,10 @@ with tempfile.TemporaryDirectory() as T:
     c, s = outil('renvoyer', f, url=NOUVEAU); ck('documents remis dans le nouveau stockage', c == 0 and recus == docs, s)
     # 6. Contrôle indépendant de l'outil : chaque table des deux bases, ligne par ligne
     ts = q(SRC, "select format('%I.%I', nspname, relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind='r' and (nspname='public' or (nspname,relname) in (('auth','users'),('auth','identities'),('storage','objects'),('storage','buckets')))").split()
+    q(SRC, "update auth.users set encrypted_password = ''")  # volontairement absent de la copie
     e = lambda b, t: q(b, f"select count(*)||md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from {t} x")
-    diff = [t for t in ts if t not in ('public.taches', 'public.alertes') and e(SRC, t) != e(CIB, t)]
-    ck(f'{len(ts) - 2} tables identiques dans les deux bases', not diff, diff)
+    diff = [t for t in ts if t not in ('public.taches', 'public.alertes', 'public.app_config', 'public.copie_ticket') and e(SRC, t) != e(CIB, t)]
+    ck(f'{len(ts) - 4} tables identiques dans les deux bases', not diff, diff)
     # 7. La base restaurée vit : compteurs, règles d'accès et déclencheurs
     ck('la prochaine mission prend un numéro libre', q(CIB, "select nextval(pg_get_serial_sequence('public.missions','id')) > (select max(id) from missions)") == 't')
     ck('un nouveau compte crée bien son profil', q(CIB, "insert into auth.users(email) values ('nouveau@exemple.fr'); select count(*) from profiles") == str(N + 1))

@@ -58,6 +58,7 @@ async function fauxStripe(req: Request): Promise<Response> {
     pi.rendu += a; const r = { id: id("re"), object: "refund", amount: a, payment_intent: pi.id }; S.remboursements.push(r); return rend(r);
   }
   if (p === "transfers") { const r = { id: id("tr"), object: "transfer", amount: Number(f.get("amount")), destination: f.get("destination"), groupe: f.get("transfer_group") }; S.virements.push(r); return rend(r); }
+  if ((m = p.match(/^transfers\/(\w+)$/))) { const t = S.virements.find((x) => x.id === m![1]); return t && !req.headers.get("stripe-account") ? ok(t) : err("No such transfer", "", 404); }
   if ((m = p.match(/^identity\/verification_sessions\/(\w+)$/))) {
     const v = S.identites.get(m[1]), voir = u.search.includes("verified_outputs") || u.search.includes("expand");
     if (voir && v.cleSansDroit) return err("This key may not read verified_outputs", "", 403);
@@ -92,6 +93,7 @@ globalThis.fetch = (async (i: any, init?: any) => {
   if (u.pathname === "/auth/v1/admin/users" && r.method === "POST") {
     const b = await r.json(); const [x] = await sql`insert into auth.users(email, email_confirmed_at) values (${b.email}, now()) returning id, email`; return ok(x);
   }
+  if (r.method === "GET" && u.pathname.startsWith("/storage/v1/object/")) { const n = decodeURIComponent(u.pathname.split("/object/")[1]); return fichiers.has(n) ? new Response("contenu de " + n) : new Response('{"statusCode":"404","error":"not_found","message":"Object not found"}', { status: 400, headers: { "Content-Type": "application/json" } }); }
   const m = u.pathname.match(/^\/storage\/v1\/object\/(list\/)?([\w-]+)\/?(.*)$/);
   if (m?.[1]) { const b = await r.json(); return ok([...fichiers].filter((x) => x.startsWith(`${m[2]}/${b.prefix}`)).map((x) => ({ name: x.split("/").pop() }))); }
   if (m && r.method === "DELETE") { const b = await r.json(); for (const x of b.prefixes) fichiers.delete(`${m[2]}/${x}`); return ok([]); }

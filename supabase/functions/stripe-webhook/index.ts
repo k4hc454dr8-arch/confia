@@ -38,15 +38,15 @@ async function contestation(d: any, close: boolean) {
   const job: any = d.payment_intent ? sur(await admin.from("jobs").select("id, status, requester").eq("payment_intent_id", d.payment_intent).maybeSingle()) : null;
   if (!close) {
     if (job) {
-      sur(await admin.from("jobs").update({ banque: "ouverte" }).eq("id", job.id));
+      sur(await admin.from("jobs").update({ banque: "ouverte", banque_at: new Date().toISOString() }).eq("id", job.id));
       sur(await admin.from("profiles_private").update({ paiement_bloque: true }).eq("id", job.requester)); // plus de nouvelle demande en attendant
       if (["paid", "in_review"].includes(job.status)) await openDispute(job.id, "Contestation bancaire du demandeur. L'argent reste bloqué jusqu'à la réponse de la banque.", null);
     }
-    return alerter("contestation_bancaire", d.id, `Contestation bancaire${job ? ` sur la mission ${job.id}` : ""}${d.amount ? ` (${eur(d.amount)})` : ""}. ${job?.status === "released" ? "L'intervenant est déjà payé. " : ""}Envoyez vite les preuves (photos, code, horaires) dans Stripe, rubrique Litiges : le délai est court.`);
+    return alerter("contestation_bancaire", d.id, `Contestation bancaire${job ? ` sur la mission ${job.id}` : ""}${d.amount ? ` (${eur(d.amount)})` : ""}. ${job?.status === "released" ? "L'intervenant est déjà payé : s'il n'a pas encore viré cette somme, elle est retenue dans son porte-monnaie. " : ""}Envoyez vite les preuves (photos, code, horaires) dans Stripe, rubrique Litiges : le délai est court.`);
   }
   const perdue = d.status === "lost";
   if (job) {
-    sur(await admin.from("jobs").update({ banque: perdue ? "perdue" : "gagnee" }).eq("id", job.id));
+    sur(await admin.from("jobs").update({ banque: perdue ? "perdue" : "gagnee", banque_at: new Date().toISOString() }).eq("id", job.id));
     // gagnée : il peut de nouveau demander ; perdue : seul l'administrateur peut rouvrir
     if (!perdue) sur(await admin.from("profiles_private").update({ paiement_bloque: false }).eq("id", job.requester));
     if (perdue) {
@@ -60,7 +60,7 @@ async function contestation(d: any, close: boolean) {
     }
   }
   await alerteFinie("contestation_bancaire", d.id);
-  await alerter("contestation_resultat", d.id, `Contestation bancaire ${perdue ? "perdue : la banque a rendu l'argent au demandeur, qui ne peut plus faire de demande" : "gagnée : vous pouvez trancher le litige normalement"}${job ? ` (mission ${job.id})` : ""}.`);
+  await alerter("contestation_resultat", d.id, `Contestation bancaire ${perdue ? "perdue : la banque a rendu l'argent au demandeur, qui ne peut plus faire de demande. Si l'intervenant avait été payé et ne doit pas garder l'argent, reprenez-le dans Stripe (annuler le transfert)" : "gagnée : vous pouvez trancher le litige normalement"}${job ? ` (mission ${job.id})` : ""}.`);
 }
 
 Deno.serve(suivi(VERSION, async (req) => {

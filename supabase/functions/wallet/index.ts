@@ -1,5 +1,6 @@
 // Porte-monnaie de l'intervenant : l'argent est gardé par Stripe sur son propre compte (jamais par Confia).
 // Lecture du solde, historique, et virement vers sa banque (instantané si sa banque l'accepte, sinon classique).
+import { retenue } from "../_shared/retenue.ts";
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -18,7 +19,7 @@ async function stripe(account: string, method: string, path: string, form?: Reco
   const r = await fetch(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", "Stripe-Account": account,
+      Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", ...(account ? { "Stripe-Account": account } : {}),
       ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}), ...(idem ? { "Idempotency-Key": idem } : {}),
     },
     body: form ? new URLSearchParams(form).toString() : undefined,
@@ -30,7 +31,8 @@ async function stripe(account: string, method: string, path: string, form?: Reco
 
 const euros = (l: any[] | undefined) => (l ?? []).filter((x) => x.currency === "eur").reduce((s, x) => s + x.amount, 0);
 
-async function balance(account: string) {
+// Ce qui peut être viré : tout, sauf une somme contestée par le demandeur auprès de sa banque
+async function balance(account: string, uid: string) {
   const b = await stripe(account, "GET", "balance?expand[]=instant_available.net_available");
   // net_available ne liste que les comptes bancaires qui acceptent l'instantané
   const nets = (b.instant_available ?? []).filter((x: any) => x.currency === "eur").flatMap((x: any) => x.net_available ?? []);
@@ -38,7 +40,10 @@ async function balance(account: string) {
   const instant = Math.min(best?.amount ?? 0, 999900), brut = euros(b.instant_available);
   // Frais réglés dans Stripe (Connect → tarification des virements instantanés) : Stripe les retire lui-même du virement
   const instant_fee = best?.amount ? Math.round(instant * Math.max(0, brut - best.amount) / best.amount) : 0;
-  return { available: euros(b.available), pending: euros(b.pending), instant, instant_fee, destination: best?.destination as string | undefined };
+  const dispo = euros(b.available), pending = euros(b.pending), retenu = Math.min(dispo + pending, (await retenue(db, (c) => stripe("", "GET", c), uid)).total);
+  const libre = dispo + pending - retenu; // l'instantané retire aussi ses frais du porte-monnaie
+  const vite = instant + instant_fee > libre ? Math.max(0, Math.floor(libre * instant / (instant + instant_fee))) : instant;
+  return { total: dispo + pending, retenu, available: Math.min(dispo, libre), pending, instant: vite, instant_fee: vite === instant ? instant_fee : Math.max(0, libre - vite), destination: best?.destination as string | undefined };
 }
 
 Deno.serve(suivi(VERSION, async (req) => {
@@ -53,7 +58,7 @@ Deno.serve(suivi(VERSION, async (req) => {
 
     if (body.action === "payout") {
       const instant = body.method === "instant";
-      const b = await balance(account);
+      const b = await balance(account, u.user.id);
       // Le montant est toujours calculé ici, jamais reçu du téléphone
       const amount = instant ? b.instant : b.available;
       if (amount < (instant ? 40 : 100)) return json({ error: "Il n'y a rien à virer pour le moment." }, 409);
@@ -78,14 +83,14 @@ Deno.serve(suivi(VERSION, async (req) => {
     } catch (e) { console.error("réglage manuel", e); }
 
     const [b, payouts, pend] = await Promise.all([
-      balance(account),
+      balance(account, u.user.id),
       stripe(account, "GET", "payouts?limit=10"),
       stripe(account, "GET", "balance_transactions?limit=50"),
     ]);
     const next = (pend.data ?? []).filter((t: any) => t.status === "pending" && t.net > 0).map((t: any) => t.available_on).sort()[0] ?? null;
     const { data: auto_jours } = await db.rpc("reglage", { p_cle: "virement_auto_jours", p_defaut: 14, p_min: 1, p_max: 75 });
     return json({
-      auto_jours, available: b.available, pending: b.pending, instant: b.instant, instant_fee: b.instant_fee, next, manual,
+      auto_jours, total: b.total, retenu: b.retenu, available: b.available, pending: b.pending, instant: b.instant, instant_fee: b.instant_fee, next, manual,
       payouts: (payouts.data ?? []).map((p: any) => ({ amount: p.amount, status: p.status, method: p.method, created: p.created, arrival: p.arrival_date })),
     });
   } catch (e) {

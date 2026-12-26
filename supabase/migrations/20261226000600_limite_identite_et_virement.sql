@@ -64,15 +64,15 @@ begin
   return found and identite_compte(e.cles) >= reglage('identite_par_compte', 3, 1, 20);
 end $$;
 
--- ───────────── Compte fermé : son argent attend s'il y a une mission récente ou une contestation ─────────────
--- Renvoie la raison du blocage, ou rien.
-create function public.virement_ferme_bloque(p_user uuid) returns text
+-- ───────────── Contestation bancaire : quand la banque a répondu ─────────────
+alter table public.jobs add column banque_at timestamptz;
+update public.jobs set banque_at = now() where banque is not null;
+
+-- ───────────── Compte fermé : son argent attend 14 jours après la dernière mission payée ─────────────
+create function public.mission_payee_recente(p_user uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select case
-    when exists (select 1 from jobs where worker = p_user and transfer_id is not null and banque in ('ouverte', 'perdue')) then 'contestation'
-    when exists (select 1 from jobs where worker = p_user and status = 'disputed') then 'litige'
-    when exists (select 1 from jobs where worker = p_user and transfer_id is not null
-      and closed_at > now() - make_interval(days => reglage('fermeture_attente_jours', 14, 0, 60))) then 'mission_recente' end $$;
+  select exists (select 1 from jobs where worker = p_user and transfer_id is not null
+    and closed_at > now() - make_interval(days => reglage('fermeture_attente_jours', 14, 0, 60))) $$;
 
 -- ───────────── Litiges qui attendent l'équipe : un rappel par jour, vers 9 h 30, tant qu'il en reste ─────────────
 create function public.relance_litiges() returns void
@@ -102,6 +102,6 @@ end $$;
 -- ───────────── Code de fin aussi pour les missions à photos ─────────────
 alter table public.jobs add column code_fin text check (code_fin in ('bon', 'sans', 'faux', 'tard'));
 
-revoke execute on function public.reglage(text, int, int, int), public.identite_compte(text[]), public.identite_essai(text[], text), public.identite_envoi(text, text, boolean), public.virement_ferme_bloque(uuid), public.relance_litiges() from public, anon, authenticated;
-grant execute on function public.reglage(text, int, int, int), public.identite_essai(text[], text), public.identite_envoi(text, text, boolean), public.virement_ferme_bloque(uuid) to service_role;
+revoke execute on function public.reglage(text, int, int, int), public.identite_compte(text[]), public.identite_essai(text[], text), public.identite_envoi(text, text, boolean), public.mission_payee_recente(uuid), public.relance_litiges() from public, anon, authenticated;
+grant execute on function public.reglage(text, int, int, int), public.identite_essai(text[], text), public.identite_envoi(text, text, boolean), public.mission_payee_recente(uuid) to service_role;
 grant all on public.identite_essais to service_role;

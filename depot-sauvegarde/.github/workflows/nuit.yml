@@ -25,8 +25,7 @@ jobs:
         run: python3 sauvegarde.py faire copies
         env:
           BASE_URL: ${{ secrets.BASE_URL }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          CLE_FICHIERS: ${{ secrets.CLE_FICHIERS }}
+          SUPABASE_URL: https://bsdmkjthbebklbwfgbph.supabase.co
           PHRASE_SECRETE: ${{ secrets.PHRASE_SECRETE }}
       - name: Ranger la copie, retirer celles de plus de 30 jours (en gardant toujours les 7 dernières)
         env: { GH_TOKEN: "${{ github.token }}" }

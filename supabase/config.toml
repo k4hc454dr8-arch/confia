@@ -25,3 +25,7 @@ verify_jwt = false
 
 [functions.notify]
 verify_jwt = false
+
+# Appelée par la copie de secours, avec son ticket
+[functions.copie-fichier]
+verify_jwt = false
