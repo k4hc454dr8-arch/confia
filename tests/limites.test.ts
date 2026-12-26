@@ -135,7 +135,7 @@ t("D2. Aucune preuve, demandeur mécontent, intervenant muet : remboursé au 14e
 });
 t("D3. Preuves contre parole : rien d'automatique, alerte forte chaque jour, puis matin et soir", async () => {
   const x = await litige({ plainte: true }); egal((await avis(x.z)).issue, "vous"); assertMatch((await avis(x.z)).raison, /dit le contraire/); await sql`delete from alertes where genre = 'litige_urgent'`;
-  await jours(x.z, 3); egal((await B.alertes("litige_urgent")).length, 0); await jours(x.z, 8); const [a] = await B.alertes("litige_urgent"); assertMatch(a.message, /^URGENT.*vous seul/);
+  await jours(x.z, 3); egal((await B.alertes("litige_urgent")).length, 0); await jours(x.z, 8); const [a] = await B.alertes("litige_urgent"); assertMatch(a.message, /^URGENT.*à vous de décider/);
   await sql`delete from alertes where genre = 'litige_urgent'`; await fin(x.z); await sql`delete from alertes where genre = 'litige_urgent'`; await jours(x.z, 60); egal((await B.job(x.j)).status, "disputed"); egal([verse(), rend()], [[], []]); egal((await B.alertes("litige_urgent")).length, 1); assertMatch((await B.alertes("litige_urgent"))[0].message, /délai est dépassé/);
   const a2 = await B.membre({ admin: true }); egal((await B.appel("admin-decide", { dispute_id: x.z, decision: "split" }, a2)).status, 200); await sql`select veille()`; egal((await B.alertes("litige_urgent")).length, 0);
 });
@@ -224,6 +224,18 @@ t("D8. Litige sur un paiement vieux de 60 jours : alerte forte « limite Stripe 
 t("V6c. Compte fermé : la somme contestée reste, le reste part, l'administrateur est prévenu. Stripe muet : rien ne part", async () => {
   const x = await conteste(); await x.banque("created", "needs_response"); await sql`update profiles set closed_at = now() where id = ${x.w}`;
   S.panne = /GET transfers/; egal(await passe(x.c), []); S.panne = null; egal(await passe(x.c), [2000]); egal((await B.alertes("compte_ferme_bloque")).filter((a: any) => a.ref === x.w).length, 1);
+});
+t("D9. Litige douteux sans réponse : rien au 84e jour après le paiement, remboursé au 85e, une seule fois", async () => {
+  const x = await litige({ plainte: true }), paye = (n: number) => sql`update disputes d set fin_at = now() + ${85 - n + " days"}::interval, limite_at = now() - interval '40 days' where id = ${x.z}`;
+  assert(Math.abs(Date.parse(x.dl.fin_at) - Date.parse((await B.job(x.j)).paid_at) - 85 * 864e5) < 1000);
+  await paye(84); await sql`select veille()`; assertMatch((await B.alertes("litige_urgent"))[0].message, /sans réponse, le demandeur sera remboursé le/); await B.appel("release-due", {}); egal((await B.job(x.j)).status, "disputed"); egal(rend(), []);
+  await paye(85.01); await B.appel("release-due", {}); await B.appel("release-due", {}); egal((await B.job(x.j)).status, "refunded"); egal([rend(), verse()], [[5000], []]); const [d] = await sql`select * from disputes where id = ${x.z}`; egal(d.auto, true); assertMatch(d.note, /85 jours/);
+});
+t("D10. Au 85e jour : preuves claires, l'intervenant est payé ; banque pas encore décidée, rien ne bouge ; mission payée un an avant, 3 jours pour s'expliquer", async () => {
+  const x = await litige(); await sql`update disputes set fin_at = now() - interval '1 minute', limite_at = now() - interval '1 minute' where id = ${x.z}`; await B.appel("release-due", {}); egal((await B.job(x.j)).status, "released"); egal([rend(), verse()], [[], [4250]]);
+  const b = await litige({ plainte: true }); await sql`update jobs set banque = 'ouverte' where id = ${b.j}`; await sql`update disputes set fin_at = now() - interval '1 minute', limite_at = now() - interval '1 minute' where id = ${b.z}`; await B.appel("release-due", {}); egal((await B.job(b.j)).status, "disputed"); egal(rend(), []);
+  const { w, j } = await pretes(); await act(j, w, "submit"); await sql`update jobs set paid_at = now() - interval '300 days' where id = ${j}`; const { requester: d } = await B.job(j); await act(j, d, "report", { reason: "Travail pas fait" }); await B.appel("release-due", {}); egal((await B.job(j)).status, "disputed");
+  const [z] = await sql`select * from disputes where job_id = ${j}`; assert(Math.abs(Date.parse(z.fin_at) - Date.now() - 3 * 864e5) < 6e4 && +z.limite_at === +z.fin_at);
 });
 // Chaque essai vient d'une connexion différente, sauf quand on teste la limite
 let cx = 0; const guichet = (ticket: string | null, b: unknown = { dossier: "proofs", nom: "9/a.jpg" }, o: { m?: string; ip?: string; qui?: string; plus?: Record<string, string> } = {}) =>

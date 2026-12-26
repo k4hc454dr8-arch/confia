@@ -73,7 +73,7 @@ async function send(uid: string, subject: string, lines: string[], button = "Ouv
 
 // La règle des litiges, la même partout
 const jourLitige = (d: any) => new Date(d.limite_at).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
-const REGLE_LITIGE = (jour: string) => `L'équipe Confia peut décider à tout moment. Sans décision le ${jour}, les preuves tranchent : preuves complètes et aucun problème signalé, l'intervenant est payé ; aucune preuve et aucune réponse de l'intervenant, le demandeur est remboursé. Si les preuves sont douteuses ou se contredisent, seule l'équipe décide.`;
+const REGLE_LITIGE = (jour: string) => `L'équipe Confia peut décider à tout moment. Sans décision le ${jour}, les preuves tranchent : preuves complètes et aucun problème signalé, l'intervenant est payé ; aucune preuve et aucune réponse de l'intervenant, le demandeur est remboursé. Si les preuves sont douteuses ou se contredisent, c'est l'équipe qui décide ; sans décision 85 jours après le paiement, le demandeur est remboursé.`;
 async function admins() {
   const { data } = await admin.from("profiles").select("id").eq("is_admin", true);
   return (data ?? []).map((a) => a.id as string);
@@ -291,7 +291,7 @@ Deno.serve(suivi(VERSION, async (req) => {
         if (veille && d.jobs.banque !== "ouverte") {
           const { data: v } = await admin.rpc("litige_avis", { p_dispute: d.id });
           for (const a of await admins()) await send(a, `Litige : dernier jour pour décider (${eur(d.jobs.price_cents)})`, [
-            `« ${t} » : sans réponse de votre part demain, ${v?.issue === "release" ? "<b>l'intervenant sera payé</b>" : v?.issue === "refund" ? "<b>le demandeur sera remboursé</b>" : "<b>rien ne se passera : vous seul pouvez décider</b>"} (${esc(v?.raison)}).`,
+            `« ${t} » : sans réponse de votre part demain, ${v?.issue === "release" ? "<b>l'intervenant sera payé</b>" : v?.issue === "refund" ? "<b>le demandeur sera remboursé</b>" : "<b>rien ne se passera demain : c'est à vous de décider</b>, et sans réponse 85 jours après le paiement, le demandeur sera remboursé"} (${esc(v?.raison)}).`,
           ], "Ouvrir la modération", "admin", { fort: true });
         }
       }

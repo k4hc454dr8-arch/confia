@@ -1,11 +1,17 @@
 -- ───────────── Litige sans réponse de l'équipe : 14 jours, puis selon les preuves ─────────────
 -- Preuves claires et personne ne dit le contraire : décision automatique. Au moindre doute ou à la moindre contradiction : l'administrateur, lui seul.
+-- Toujours rien 85 jours après le paiement (limite de Stripe : 90) : un litige douteux est remboursé au demandeur.
 insert into public.app_config(key, value) values ('litige_jours', '14') on conflict (key) do nothing;
-alter table public.disputes add column limite_at timestamptz, add column rappel_at timestamptz, add column veille_at timestamptz, add column auto boolean not null default false;
+alter table public.disputes add column limite_at timestamptz, add column fin_at timestamptz, add column rappel_at timestamptz, add column veille_at timestamptz, add column auto boolean not null default false;
 -- Les litiges déjà ouverts repartent pour un délai complet : personne n'avait été prévenu de la règle
-update public.disputes set limite_at = now() + interval '14 days' where status = 'open';
+update public.disputes d set limite_at = now() + interval '14 days', fin_at = greatest(j.paid_at + interval '85 days', now() + interval '14 days') from public.jobs j where j.id = d.job_id and d.status = 'open';
 create function public.litige_limite() returns trigger language plpgsql security definer set search_path = public as $$
-begin new.limite_at := now() + make_interval(days => reglage('litige_jours', 14, 7, 30)); return new; end $$;
+begin
+  -- mission payée très longtemps à l'avance : chacun garde au moins 3 jours pour s'expliquer
+  new.fin_at := greatest((select paid_at from jobs where id = new.job_id) + interval '85 days', now() + interval '3 days');
+  new.limite_at := least(now() + make_interval(days => reglage('litige_jours', 14, 7, 30)), new.fin_at);
+  return new;
+end $$;
 create trigger litige_limite before insert on public.disputes for each row execute function public.litige_limite();
 
 revoke insert, update, delete, truncate on public.disputes from anon, authenticated; -- seul le serveur ouvre, prolonge ou ferme un litige
@@ -92,14 +98,17 @@ end $$;
 -- Délai passé : réserve la décision si, et seulement si, tout est clair et que chacun a été prévenu la veille.
 create function public.litige_auto(p_dispute bigint) returns text
 language plpgsql security definer set search_path = public as $$
-declare d disputes; j jobs; v json; i text;
+declare d disputes; j jobs; v json; i text; fin boolean;
 begin
   select x.* into j from jobs x where x.id = (select job_id from disputes where id = p_dispute) for update;
   select * into d from disputes where id = p_dispute and status = 'open' for update;
-  if not found or j.status <> 'disputed' or j.decision is not null or d.limite_at > now() or d.veille_at is null or d.veille_at > now() - interval '20 hours' then return null; end if;
+  if not found or j.status <> 'disputed' or j.decision is not null then return null; end if;
+  fin := coalesce(d.fin_at <= now(), false);
+  if not fin and (d.limite_at > now() or d.veille_at is null or d.veille_at > now() - interval '20 hours') then return null; end if;
   v := litige_avis(p_dispute); i := v->>'issue';
+  if fin and i = 'vous' then i := 'refund'; end if; -- décision du 26/12/2026 : douteux et sans réponse au 85e jour, le demandeur est remboursé
   if i not in ('release', 'refund') or decider(j.id, i, array['disputed']) <> 'ok' then return null; end if;
-  update disputes set auto = true, note = 'Décision automatique après le délai : ' || (v->>'raison') || '.' where id = p_dispute;
+  update disputes set auto = true, note = case when v->>'issue' = 'vous' then 'Remboursement automatique 85 jours après le paiement, sans décision de l''équipe. Le doute : ' else 'Décision automatique après le délai : ' end || (v->>'raison') || '.' where id = p_dispute;
   return i;
 end $$;
 create function public.litiges_avis() returns json language plpgsql stable security definer set search_path = public as $$
@@ -127,25 +136,25 @@ begin
       || replace(to_char(somme / 100.0, 'FM999999990.00'), '.', ',') || ' € restent bloqués.');
   end if;
   -- Preuves douteuses : alerte forte chaque jour dès la mi-délai, matin et soir une fois le délai passé
-  for x in select d.id, d.limite_at, k.price_cents, k.paid_at, m.title from disputes d join jobs k on k.id = d.job_id join missions m on m.id = k.mission_id
+  for x in select d.id, d.limite_at, d.fin_at, k.price_cents, k.paid_at, m.title from disputes d join jobs k on k.id = d.job_id join missions m on m.id = k.mission_id
     where d.status = 'open' and k.banque is distinct from 'ouverte' and k.decision is null and d.limite_at < now() + interval '7 days' loop
     v := litige_avis(x.id); if v->>'issue' <> 'vous' then continue; end if;
     c := x.id || '-' || j || case when x.limite_at < now() and extract(hour from t) >= 9 then '-soir' else '' end; gardees := gardees || c;
     if not exists (select 1 from alertes where genre = 'litige_urgent' and ref = c) then
       perform alerter('litige_urgent', c, 'URGENT : litige « ' || left(x.title, 60) || ' » (' || replace(to_char(x.price_cents / 100.0, 'FM999999990.00'), '.', ',') || ' €). Preuves douteuses : ' || (v->>'raison')
-        || '. Rien ne sera automatique, vous seul pouvez décider. ' || case when x.limite_at < now() then 'Le délai est dépassé.' else 'Délai : ' || to_char(x.limite_at at time zone 'Europe/Paris', 'DD/MM') || '.' end
+        || '. C''est à vous de décider ; sans réponse, le demandeur sera remboursé le ' || to_char(x.fin_at at time zone 'Europe/Paris', 'DD/MM/YYYY') || '. ' || case when x.limite_at < now() then 'Le délai est dépassé.' else 'Délai : ' || to_char(x.limite_at at time zone 'Europe/Paris', 'DD/MM') || '.' end
         || coalesce(' Argent payé il y a ' || extract(day from now() - x.paid_at)::int || ' jours.', ''));
     end if;
   end loop;
   update alertes set fermee_at = now() where genre = 'litige_urgent' and fermee_at is null and not ref = any(gardees);
   -- Argent payé depuis 60 jours et toujours bloqué par un litige, même quand la banque n'a pas répondu : alerte forte chaque jour, bien avant les 90 jours de Stripe
   gardees := '{}';
-  for x in select k.id, k.paid_at, k.price_cents, k.banque, m.title from disputes d join jobs k on k.id = d.job_id join missions m on m.id = k.mission_id
+  for x in select k.id, k.paid_at, d.fin_at, k.price_cents, k.banque, m.title from disputes d join jobs k on k.id = d.job_id join missions m on m.id = k.mission_id
     where d.status = 'open' and k.paid_at < now() - interval '60 days' loop
     c := x.id || '-' || j; gardees := gardees || c;
     if not exists (select 1 from alertes where genre = 'limite_stripe' and ref = c) then
       perform alerter('limite_stripe', c, 'URGENT, LIMITE STRIPE : litige « ' || left(x.title, 60) || ' » (' || replace(to_char(x.price_cents / 100.0, 'FM999999990.00'), '.', ',') || ' €), payé il y a ' || extract(day from now() - x.paid_at)::int
-        || ' jours. Décidez avant le ' || to_char((x.paid_at + interval '85 days') at time zone 'Europe/Paris', 'DD/MM') || ' : l''argent ne doit pas rester plus de 90 jours.' || case when x.banque = 'ouverte' then ' La banque n''a pas encore répondu : voyez le litige dans Stripe.' else '' end);
+        || ' jours. Décidez avant le ' || to_char(x.fin_at at time zone 'Europe/Paris', 'DD/MM/YYYY') || ' : après, si les preuves restent douteuses, le demandeur est remboursé.' || case when x.banque = 'ouverte' then ' La banque n''a pas encore répondu : voyez le litige dans Stripe.' else '' end);
     end if;
   end loop;
   update alertes set fermee_at = now() where genre = 'limite_stripe' and fermee_at is null and not ref = any(gardees);

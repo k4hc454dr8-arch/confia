@@ -39,10 +39,10 @@ Deno.serve(suivi(VERSION, async (req) => {
   for (const j of doubtful ?? []) await openDispute(j.id, `À vérifier : ${j.position_flag}. Pas de réponse du demandeur sous 48 h.`, null).catch((e) => console.error(j.id, e));
 
   // Litige sans réponse de l'équipe après le délai (14 jours) : décision automatique seulement si les preuves sont claires et que chacun a été prévenu la veille
-  for (const d of sur(await admin.from("disputes").select("id, job_id, jobs(missions(title))").eq("status", "open").lt("limite_at", maintenant).not("veille_at", "is", null).limit(50)) as any[]) {
+  for (const d of sur(await admin.from("disputes").select("id, job_id, jobs(missions(title))").eq("status", "open").lt("limite_at", maintenant).limit(200)) as any[]) {
     try {
       const issue = sur(await admin.rpc("litige_auto", { p_dispute: d.id })) as Decision | null;
-      if (!issue) continue; // douteux : l'administrateur, lui seul (alertes fortes par la veille)
+      if (!issue) continue; // douteux : l'administrateur (alertes fortes par la veille), et remboursement seulement 85 jours après le paiement
       await reglerMission(d.job_id, issue, ["disputed"]);
       const n: any = sur(await admin.from("disputes").select("note").eq("id", d.id).single());
       await alerter("litige_auto", d.id, `Litige « ${d.jobs?.missions?.title ?? d.job_id} » : ${issue === "release" ? "l'intervenant a été payé" : "le demandeur a été remboursé"}. ${n.note}`);
