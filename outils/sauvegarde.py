@@ -3,11 +3,14 @@
   sauvegarde.py faire <dossier>                    crée confia-AAAA-MM-JJ-HHMM.tar.gz.gpg, puis le relit pour vérifier
   sauvegarde.py verifier <fichier>                 ouvre le fichier et contrôle chaque table et chaque document
   sauvegarde.py restaurer <fichier> <dossier>      recharge une base VIDE déjà construite par les migrations ; les documents vont dans <dossier>
+  sauvegarde.py verrou                             affiche l'empreinte du mot de passe de la base (jamais le mot de passe), à enregistrer dans la base
   sauvegarde.py renvoyer <fichier>                 remet les documents dans le nouveau projet (après « restaurer »)
 Réglages (variables) : PHRASE_SECRETE, BASE_URL, SUPABASE_URL ; pour « renvoyer » aussi CLE_FICHIERS (clé secrète du NOUVEAU projet).
+MOT_DE_PASSE_DERIVE=1 : le mot de passe du compte « sauvegarde » est calculé à partir de la phrase secrète, il n'est écrit nulle part.
+SANS_DOCUMENTS=1 : copie de la base et des comptes seulement ; les documents manquants sont comptés et annoncés.
 N'affiche jamais une donnée personnelle : seulement des nombres.
 """
-import datetime, hashlib, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, datetime, hashlib, hmac, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.parse, urllib.request
 COMPTES = ['auth.users', 'auth.identities']
 HORS_PUBLIC = ['storage.buckets', 'storage.objects']
 SANS = ['-T', 'public.app_config', '-T', 'public.copie_ticket']  # clés internes : chaque projet a les siennes
@@ -23,6 +26,12 @@ def phrase():
     p = var('PHRASE_SECRETE')
     if len(p) < 20: raise Stop('Phrase secrète trop courte : 20 caractères au minimum.')
     return p
+def mot_de_passe():  # calcul volontairement lent : connaître l'empreinte ne permet pas de retrouver la phrase
+    return hashlib.scrypt(phrase().encode(), salt=b'confia/compte-sauvegarde/1', n=2 ** 16, r=8, p=1, maxmem=2 ** 27, dklen=32).hex()
+def verrou():
+    p, sel, n = mot_de_passe().encode(), os.urandom(16), 4096
+    b = lambda x: base64.b64encode(x).decode(); s = hashlib.pbkdf2_hmac('sha256', p, sel, n); h = lambda m: hmac.new(s, m, hashlib.sha256).digest()
+    print(f"SCRAM-SHA-256${n}:{b(sel)}${b(hashlib.sha256(h(b'Client Key')).digest())}:{b(h(b'Server Key'))}")
 def lancer(cmd, **k):
     r = subprocess.run(cmd, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **k)
     if r.returncode: raise Stop(f'{pathlib.Path(cmd[0]).name} a échoué : ' + r.stderr.decode(errors='replace').strip().replace(os.environ.get('BASE_URL') or '\0', '***')[-600:])
@@ -98,22 +107,23 @@ def faire(dossier):
         manque = [x for x in ['public.profiles', 'public.profiles_private', 'public.missions', 'public.jobs', *HORS_PUBLIC] if x not in tables]
         if manque: raise Stop('Tables absentes de la copie : ' + ', '.join(manque))
         tables |= {t: fiche(l) for t, l in comptes.items()}
-        docs, effaces, ticket = {}, 0, psql(ECRIRE + 'select public.copie_ouvrir()').strip()
-        for i, (b, n) in enumerate(objets(texte)):
+        docs, effaces, sans = {}, 0, os.environ.get('SANS_DOCUMENTS') == '1'
+        ticket = '' if sans else psql(ECRIRE + 'select public.copie_ouvrir()').strip()
+        for i, (b, n) in enumerate([] if sans else objets(texte)):
             c = lire_document(b, n, ticket)
             if c is None:
                 q = lambda s: "'" + s.replace("'", "''") + "'"
                 if psql(f'select count(*) from storage.objects where bucket_id = {q(b)} and name = {q(n)}').strip() != '0': raise Stop(f'Un document du dossier {b} est introuvable alors qu\'il devrait exister.')
                 effaces += 1; continue
             (d / 'documents' / str(i)).write_bytes(c); docs[str(i)] = {'dossier': b, 'nom': n, 'empreinte': hashlib.sha256(c).hexdigest()}
-        (d / 'inventaire.json').write_text(json.dumps({'date': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tables': tables, 'documents': docs,
+        (d / 'inventaire.json').write_text(json.dumps({'date': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tables': tables, 'documents': docs, 'documents_absents': len(objets(texte)) if sans else 0,
             'fichiers': {f: hashlib.sha256((d / f).read_bytes()).hexdigest() for f in ('donnees.sql', 'structure.sql', 'comptes.json')}}, ensure_ascii=False))
         with tarfile.open(t / 'c.tar.gz', 'w:gz') as z: z.add(d, 'confia')
         sortie = dossier / f"confia-{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d-%H%M}.tar.gz.gpg"
         if not gpg(['--symmetric', '--cipher-algo', 'AES256', '--s2k-digest-algo', 'SHA512', '--s2k-count', '65011712', '--compress-algo', 'none'], t / 'c.tar.gz', sortie): raise Stop('Le chiffrement a échoué.')
     ouvrir(sortie, lambda d, inv: resume('Copie faite et relue', inv, sortie))
     # la veille de Confia sait ainsi que la copie de cette nuit existe ; silence de 36 h = alerte dans l'appli
-    psql(ECRIRE + 'select public.sauvegarde_ok()')
+    if not sans: psql(ECRIRE + 'select public.sauvegarde_ok()')  # une copie sans les documents n'est pas « faite »
     print(f'fichier={sortie.name}')
 
 def ouvrir(fichier, suite):
@@ -129,7 +139,7 @@ def ouvrir(fichier, suite):
             if hashlib.sha256((d / 'documents' / i).read_bytes()).hexdigest() != x['empreinte']: raise Stop('Un document ne correspond pas à l\'inventaire.')
         return suite(d, inv)
 def resume(titre, inv, f):
-    print(f"{titre} : {len(inv['tables'])} tables, {sum(x['lignes'] for x in inv['tables'].values())} lignes, {len(inv['documents'])} documents, {pathlib.Path(f).stat().st_size / 1e6:.1f} Mo, du {inv['date'][:16].replace('T', ' à ')} UTC")
+    print(f"{titre} : {len(inv['tables'])} tables, {sum(x['lignes'] for x in inv['tables'].values())} lignes, {len(inv['documents'])} documents{', ATTENTION : ' + str(inv['documents_absents']) + ' documents NON copiés' if inv.get('documents_absents') else ''}, {pathlib.Path(f).stat().st_size / 1e6:.1f} Mo, du {inv['date'][:16].replace('T', ' à ')} UTC")
 
 def restaurer(fichier, dossier):
     if VRAIE_BASE in var('BASE_URL'): raise Stop('Refusé : cette adresse est celle de la vraie base de Confia. On restaure dans un projet vide.')
@@ -178,9 +188,11 @@ def renvoyer(fichier):
 if __name__ == '__main__':
     try:
         a = sys.argv[1:]
+        if os.environ.get('MOT_DE_PASSE_DERIVE') == '1' and a[:1] != ['verrou']: ENV['PGPASSWORD'] = mot_de_passe()
         if a[:1] == ['faire'] and len(a) == 2: faire(a[1])
         elif a[:1] == ['verifier'] and len(a) == 2: ouvrir(a[1], lambda d, inv: resume('Copie bonne', inv, a[1]))
         elif a[:1] == ['restaurer'] and len(a) == 3: restaurer(a[1], a[2])
+        elif a == ['verrou']: verrou()
         elif a[:1] == ['renvoyer'] and len(a) == 2: renvoyer(a[1])
         else: print(__doc__); sys.exit(2)
     except Stop as e: print('ÉCHEC :', e); sys.exit(1)

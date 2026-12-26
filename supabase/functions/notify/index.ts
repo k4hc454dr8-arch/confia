@@ -125,7 +125,7 @@ Deno.serve(suivi(VERSION, async (req) => {
     // Quelque chose a échoué côté serveur : l'administrateur est prévenu tout de suite
     if (ev.type === "alerte") {
       const { data: al } = await admin.from("alertes").select("message, genre").eq("id", ev.id).single();
-      const fort = ["litige_urgent", "liberation_proche", "liberation_3_jours"].includes(al?.genre);
+      const fort = ["litige_urgent", "liberation_proche", "liberation_14_jours", "liberation_3_jours", "limite_stripe"].includes(al?.genre);
       if (al) for (const a of await admins()) await send(a, fort ? "🔴 URGENT : votre décision est attendue" : "Alerte Confia", [esc(al.message)], "Ouvrir la modération", "admin", { fort });
     }
     // Créneau terminé sans « Commencer »

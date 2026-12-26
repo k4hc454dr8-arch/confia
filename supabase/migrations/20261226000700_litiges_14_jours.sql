@@ -138,6 +138,17 @@ begin
     end if;
   end loop;
   update alertes set fermee_at = now() where genre = 'litige_urgent' and fermee_at is null and not ref = any(gardees);
+  -- Argent payé depuis 60 jours et toujours bloqué par un litige, même quand la banque n'a pas répondu : alerte forte chaque jour, bien avant les 90 jours de Stripe
+  gardees := '{}';
+  for x in select k.id, k.paid_at, k.price_cents, k.banque, m.title from disputes d join jobs k on k.id = d.job_id join missions m on m.id = k.mission_id
+    where d.status = 'open' and k.paid_at < now() - interval '60 days' loop
+    c := x.id || '-' || j; gardees := gardees || c;
+    if not exists (select 1 from alertes where genre = 'limite_stripe' and ref = c) then
+      perform alerter('limite_stripe', c, 'URGENT, LIMITE STRIPE : litige « ' || left(x.title, 60) || ' » (' || replace(to_char(x.price_cents / 100.0, 'FM999999990.00'), '.', ',') || ' €), payé il y a ' || extract(day from now() - x.paid_at)::int
+        || ' jours. Décidez avant le ' || to_char((x.paid_at + interval '85 days') at time zone 'Europe/Paris', 'DD/MM') || ' : l''argent ne doit pas rester plus de 90 jours.' || case when x.banque = 'ouverte' then ' La banque n''a pas encore répondu : voyez le litige dans Stripe.' else '' end);
+    end if;
+  end loop;
+  update alertes set fermee_at = now() where genre = 'limite_stripe' and fermee_at is null and not ref = any(gardees);
 end $$;
 
 -- Mission réglée, par qui que ce soit : les alertes sur cette mission se ferment, sinon l'administrateur croirait à un problème déjà réglé
@@ -146,7 +157,7 @@ begin perform alerte_finie('decision_inachevee', new.id::text); perform alerte_f
 create trigger mission_reglee after update of status on public.jobs for each row when (new.status in ('released', 'refunded', 'split') and old.status is distinct from new.status) execute function public.mission_reglee();
 revoke execute on function public.mission_reglee() from public, anon, authenticated;
 
--- ───────────── Contestation : l'argent retenu ne se libère jamais sans que l'administrateur ait été prévenu 2 semaines avant ─────────────
+-- ───────────── Contestation : l'argent retenu ne se libère jamais sans prévenir l'administrateur, et jamais au-delà de la limite de Stripe ─────────────
 alter table public.jobs add column banque_prevenu_at timestamptz;
 create function public.banque_nouvelle() returns trigger language plpgsql set search_path = public as $$
 begin new.banque_prevenu_at := null; return new; end $$; -- la banque a répondu : on prévient de nouveau, avec un nouveau délai de 2 semaines

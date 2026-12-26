@@ -206,14 +206,20 @@ t("V6b. Contestation perdue : retenue le temps de la reprendre ; reprise dans St
   const x = await conteste(); await x.banque("created", "needs_response"); await x.banque("closed", "lost"); egal(await x.retirer(), 2000); egal(await passe(x.c), [2000]);
   x.tr.amount_reversed = 4250; S.soldes.set(x.c, 2000); egal(await x.retirer(), 2000);
 });
-t("V6d. Contestation : l'argent ne se libère jamais sans une alerte forte au moins 2 semaines avant", async () => {
-  const x = await conteste([54, 5]), al = async (g: string) => (await B.alertes(g)).filter((a: any) => a.ref === String(x.j)); await x.banque("created", "needs_response"); await passe(x.c); egal((await al("liberation_proche")).length, 0);
-  const age = (n: number) => sql`update jobs set closed_at = now() - ${n + " days"}::interval where id = ${x.j}`;
-  await age(56); await passe(x.c); const [a] = await al("liberation_proche"); assertMatch(a.message, /^URGENT.*42,50 €/); egal((await B.job(x.j)).banque_prevenu_at !== null, true);
-  // perdue ensuite : on prévient de nouveau, et le délai de 2 semaines repart, même très tard
-  await x.banque("closed", "lost"); egal((await B.job(x.j)).banque_prevenu_at, null); await age(200); S.soldes.set(x.c, 6250); egal(await x.retirer(), 2000); await passe(x.c); const [b] = await al("liberation_proche"); assert(b.id !== a.id); assertMatch(b.message, /PERDUE/); egal(await x.retirer(), 2000);
-  await sql`update jobs set banque_prevenu_at = now() - interval '11 days 1 hour' where id = ${x.j}`; await passe(x.c); egal((await al("liberation_3_jours")).length, 1); egal(await x.retirer(), 2000);
-  await sql`update jobs set banque_prevenu_at = now() - interval '14 days 1 minute' where id = ${x.j}`; egal(await x.retirer(), 6250);
+t("V6d. Contestation : prévenu un mois avant, puis à 14 et 3 jours ; la limite de Stripe n'est jamais dépassée", async () => {
+  const x = await conteste([44, 5]), al = async (g: string) => (await B.alertes(g)).filter((a: any) => a.ref === String(x.j)); await x.banque("created", "needs_response"); await passe(x.c); egal((await al("liberation_proche")).length, 0);
+  const age = (n: number) => sql`update jobs set closed_at = now() - ${n + " days"}::interval where id = ${x.j}`, dit = (n: number) => sql`update jobs set banque_prevenu_at = now() - ${n + " days"}::interval where id = ${x.j}`;
+  await age(45.1); await passe(x.c); const [a] = await al("liberation_proche"); assertMatch(a.message, /^URGENT.*42,50 €/); await age(62); await dit(17); await passe(x.c); egal([(await al("liberation_14_jours")).length, (await al("liberation_3_jours")).length], [1, 0]);
+  await age(73); await dit(28); await passe(x.c); egal((await al("liberation_3_jours")).length, 1); egal(await x.retirer(), 2000); await age(75.1); egal(await x.retirer(), 6250);
+  // perdue tard (70e jour) : on prévient de nouveau, 14 jours pour agir, donc 84e jour
+  await age(70); await x.banque("closed", "lost"); egal((await B.job(x.j)).banque_prevenu_at, null); await passe(x.c); const [b] = await al("liberation_proche"); assert(b.id !== a.id); assertMatch(b.message, /PERDUE/); await age(83); await dit(13); egal(await x.retirer(), 2000); await age(84.1); await dit(14.1); egal(await x.retirer(), 6250);
+  // perdue très tard, ou tâche en panne et personne prévenu : libre au 85e jour quoi qu'il arrive
+  await age(84); await dit(1); egal(await x.retirer(), 2000); await age(85.1); egal(await x.retirer(), 6250); await sql`update jobs set banque_prevenu_at = null where id = ${x.j}`; egal(await x.retirer(), 6250); await age(84.9); egal(await x.retirer(), 2000);
+});
+t("D8. Litige sur un paiement vieux de 60 jours : alerte forte « limite Stripe » chaque jour, même pendant la réponse de la banque", async () => {
+  const x = await litige({ plainte: true }), al = async () => (await B.alertes("limite_stripe")).filter((a: any) => a.ref.startsWith(x.j + "-")); await sql`update jobs set paid_at = now() - interval '59 days' where id = ${x.j}`; await sql`select veille()`; egal((await al()).length, 0);
+  await sql`update jobs set paid_at = now() - interval '61 days', banque = 'ouverte' where id = ${x.j}`; await sql`select veille()`; await sql`select veille()`; const l = await al(); egal(l.length, 1); assertMatch(l[0].message, /payé il y a 61 jours.*banque/);
+  await sql`update disputes set status = 'refund' where id = ${x.z}`; await sql`select veille()`; egal((await al()).length, 0);
 });
 t("V6c. Compte fermé : la somme contestée reste, le reste part, l'administrateur est prévenu. Stripe muet : rien ne part", async () => {
   const x = await conteste(); await x.banque("created", "needs_response"); await sql`update profiles set closed_at = now() where id = ${x.w}`;

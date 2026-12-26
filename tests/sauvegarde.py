@@ -72,6 +72,24 @@ ck('aucun droit d\'écriture nulle part dans la base', q(SRC, """select count(*)
 q(SRC, 'create table public.table_future(a int); insert into table_future values (1)'); ck('une table ajoutée plus tard sera copiée aussi', q(LECT, 'select count(*) from public.table_future') == '1'); q(SRC, 'drop table public.table_future')
 ck('les comptes sont lus sans mot de passe', q(LECT, "select count(*) filter (where c->>'encrypted_password' = '')||'/'||count(*) from public.copie_comptes('users') c") == f'{N}/{N}')
 
+# Le mot de passe calculé à partir de la phrase : seule son empreinte entre dans la base
+v = outil('verrou')[1].strip(); ck('empreinte bien formée, sans la phrase ni le mot de passe', v.startswith('SCRAM-SHA-256$4096:') and PHRASE not in v)
+q(SRC, f"alter role sauvegarde password '{v}'"); q(SRC, "alter system set password_encryption = 'scram-sha-256'")
+import importlib.util; sp = importlib.util.spec_from_file_location('s', R / 'outils/sauvegarde.py'); mod = importlib.util.module_from_spec(sp); sp.loader.exec_module(mod)
+os.environ['PHRASE_SECRETE'] = PHRASE; mp = mod.mot_de_passe(); del os.environ['PHRASE_SECRETE']
+_, sel, stored = v.split('$')[0], v.split('$')[1].split(':')[1], v.split('$')[2].split(':')[0]
+import base64, hmac; sp_ = hashlib.pbkdf2_hmac('sha256', mp.encode(), base64.b64decode(sel), 4096)
+ck('l\'empreinte correspond au mot de passe calculé', base64.b64encode(hashlib.sha256(hmac.new(sp_, b'Client Key', hashlib.sha256).digest()).digest()).decode() == stored)
+hba = pathlib.Path(q(SRC, 'show hba_file')); ancien = hba.read_text(); hba.write_text('host all sauvegarde 127.0.0.1/32 scram-sha-256\n' + ancien); q(SRC, 'select pg_reload_conf()')
+SANSMDP = 'postgres://sauvegarde@127.0.0.1:55432/postgres'
+def outil2(*a, phrase=PHRASE): 
+    r = subprocess.run([*OUTIL, *map(str, a)], capture_output=True, text=True, env={**os.environ, 'BASE_URL': SANSMDP, 'PHRASE_SECRETE': phrase, 'SUPABASE_URL': ANCIEN, 'MOT_DE_PASSE_DERIVE': '1', 'SANS_DOCUMENTS': '1', 'ESSAI_RAPIDE': '1'}); return r.returncode, r.stdout + r.stderr
+with tempfile.TemporaryDirectory() as T2:
+    c, s_ = outil2('faire', T2); ck('connexion réelle avec le mot de passe calculé, copie sans documents clairement annoncée', c == 0 and '4 documents NON copiés' in s_, s_); print('    ' + s_.strip().split('\n')[0])
+    ck('une copie sans documents n\'est pas notée « faite »', q(SRC, "select count(*) from taches where nom = 'sauvegarde'") == '0')
+    ck('autre phrase : la base refuse la connexion', outil2('faire', T2, phrase='une autre phrase bien assez longue')[0] == 1)
+hba.write_text(ancien); q(SRC, 'select pg_reload_conf()'); q(SRC, "alter role sauvegarde password 'banc'")
+
 with tempfile.TemporaryDirectory() as T:
     T = pathlib.Path(T)
     # 3. La copie
@@ -99,7 +117,7 @@ with tempfile.TemporaryDirectory() as T:
     c, s = outil('renvoyer', f, url=NOUVEAU); ck('documents remis dans le nouveau stockage', c == 0 and recus == docs, s)
     # 6. Contrôle indépendant de l'outil : chaque table des deux bases, ligne par ligne
     ts = q(SRC, "select format('%I.%I', nspname, relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind='r' and (nspname='public' or (nspname,relname) in (('auth','users'),('auth','identities'),('storage','objects'),('storage','buckets')))").split()
-    q(SRC, "update auth.users set encrypted_password = ''")  # volontairement absent de la copie
+    q(SRC, "update auth.users set encrypted_password = '', confirmation_token = '', recovery_token = '', email_change_token_new = '', email_change_token_current = '', phone_change_token = '', reauthentication_token = ''")  # volontairement absent de la copie
     e = lambda b, t: q(b, f"select count(*)||md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from {t} x")
     diff = [t for t in ts if t not in ('public.taches', 'public.alertes', 'public.app_config', 'public.copie_ticket') and e(SRC, t) != e(CIB, t)]
     ck(f'{len(ts) - 4} tables identiques dans les deux bases', not diff, diff)
