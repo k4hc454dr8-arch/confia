@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# L'appli ouverte dans un vrai navigateur, avec un faux serveur : pannes au chargement, et ce que l'accueil annonce.
+import base64, functools, http.server, json, os, pathlib, re, shutil, sys, threading, time
+from playwright.sync_api import sync_playwright
+R = pathlib.Path(__file__).resolve().parent.parent
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(R / 'web')))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+SITE = f'http://127.0.0.1:{srv.server_port}/'
+REF = re.search(r'https://(\w+)\.supabase\.co', (R / 'web/config.js').read_text()).group(1)
+KAMEL, ELODIE = '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
+ko = 0
+def ck(nom, vrai, detail=''):
+    global ko; ko += not vrai; print(('ok  ' if vrai else 'KO  ') + nom + ('' if vrai else f'  {detail}'))
+heure = lambda h: time.strftime('%Y-%m-%dT%H:%M:%S+00:00', time.gmtime(time.time() + h * 3600))
+M = {'title': 'Aller à un rendez-vous', 'slot_start': heure(15), 'slot_end': heure(26)}
+P = {KAMEL: {'first_name': 'Kamel', 'last_initial': 'B'}, ELODIE: {'first_name': 'Elodie', 'last_initial': 'R'}}
+def job(statut, **k): return {'id': 8, 'status': statut, 'worker': ELODIE, 'requester': KAMEL, 'started_at': None, 'missions': {**M, **k}, 'worker_p': P[ELODIE], 'req_p': P[KAMEL]}
+offre = {'id': 39, 'title': M['title'], 'offers': [{'id': 13, 'status': 'pending', 'w': P[ELODIE]}]}
+b64 = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip('=')
+
+class Page:
+    def __init__(s, nav, uid=None, ailleurs='abort', casse=None, base='ok', etat=None):
+        s.c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); s.p = s.c.new_page()
+        s.uid, s.ailleurs, s.casse, s.base, s.e = uid, ailleurs, casse, base, etat or {}
+        s.dehors = []
+        s.c.route('**/*', s.route)
+        if uid:
+            exp = int(time.time()) + 3000; u = {'id': uid, 'aud': 'authenticated', 'email': 'a@b.fr', 'user_metadata': {'has_password': True}}
+            jeton = {'access_token': f"{b64({'alg': 'HS256'})}.{b64({'sub': uid, 'exp': exp})}.x", 'refresh_token': 'x', 'token_type': 'bearer', 'expires_in': 3000, 'expires_at': exp, 'user': u}
+            s.c.add_init_script(f"localStorage.setItem('sb-{REF}-auth-token', {json.dumps(json.dumps(jeton))})")
+    def route(s, r):
+        u = r.request.url
+        if u.startswith(SITE): return r.abort() if s.casse and s.casse in u else r.continue_()
+        if f'{REF}.supabase.co' not in u:
+            s.dehors.append(u); return r.abort() if s.ailleurs == 'abort' else None  # None : ne répond jamais
+        if s.base == 'muet': return None
+        if s.base == 'panne': return r.abort()
+        ent = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'}
+        if r.request.method == 'OPTIONS': return r.fulfill(status=200, headers=ent)
+        t = re.search(r'/rest/v1/(?:rpc/)?(\w+)', u); t = t and t.group(1); d = []
+        if t == 'mon_profil': d = {'id': s.uid, **P[s.uid], 'quiz': {}, 'id_verified': True, 'address_ok': True}
+        elif t == 'profiles_private': d = {'id': s.uid, 'phone': '+33600000000', 'birthdate': '1990-01-01', 'postal_address': '1 rue X', 'address_status': 'ok'}
+        elif t in ('community_profiles',): d = None
+        elif t == 'jobs': d = s.e.get('jobs', []) if 'awaiting_payment' in u or 'limit=50' in u else []
+        elif t == 'missions': d = s.e.get('missions', []) if 'requester=eq' in u else []
+        elif t == 'offers': d = s.e.get('offres', [])
+        elif t in ('team_badge', 'my_invite', 'community_badge', 'push_key'): d = None
+        r.fulfill(status=200, headers=ent, content_type='application/json', body=json.dumps(d))
+    def ouvrir(s, hash='', ms=20000, attendre='.tile, .hero, [role=alert]'):
+        s.p.goto(SITE + hash, wait_until='commit')
+        try: s.p.wait_for_selector(attendre, timeout=ms, state='attached')
+        except Exception: pass
+        return s.p.inner_text('#main')
+    def fin(s): s.c.close()
+
+with sync_playwright() as pw:
+    nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium'), args=['--no-sandbox'])
+    for mode, dit in [('abort', 'en panne'), ('muet', 'qui ne répondent jamais')]:
+        g = Page(nav, ailleurs=mode); t = g.ouvrir(ms=8000)
+        ck(f'jsdelivr, unpkg et Google {dit} : l\'appli s\'ouvre', "L'aide du quotidien" in t, t[:80])
+        ck('  aucun code de l\'appli ne vient d\'ailleurs', all('fonts.g' in x for x in g.dehors), g.dehors); g.fin()
+    for f in ['supabase-', 'app.js', 'config.js']:
+        g = Page(nav, casse=f); t = g.ouvrir(ms=6000)
+        ck(f'{f} introuvable : message clair et bouton Réessayer', "n'a pas pu s'ouvrir" in t and 'Réessayer' in t and 'Chargement' not in t, t[:80])
+        ck('  l\'écran d\'ouverture ne cache pas le message', not g.p.is_visible('#splash') if g.p.query_selector('#splash') else True)
+        g.casse = None; g.p.click('text=Réessayer')
+        try: g.p.wait_for_selector('.hero', timeout=8000); bon = True
+        except Exception: bon = False
+        ck('  « Réessayer » rouvre l\'appli', bon); g.fin()
+    g = Page(nav, base='muet'); g.ouvrir(ms=18000, attendre='[role=alert]'); t = g.p.inner_text('#main')
+    ck('serveur muet : message après 15 secondes au plus', 'Réessayer' in t, t[:80]); g.fin()
+    g = Page(nav, base='panne'); g.ouvrir(ms=18000, attendre='#main .btn'); t = g.p.inner_text('#main')
+    ck('serveur en panne : bouton Réessayer, et pas « aucune mission »', 'Réessayer' in t and 'Aucune mission' not in t, t[:80]); g.fin()
+
+    pas = lambda g: g.p.inner_text('.pastille') if g.p.query_selector('.pastille') else ''
+    def revenir(g): g.p.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); g.p.wait_for_timeout(1200); return g.p.inner_text('#main')
+    g = Page(nav, KAMEL); t = g.ouvrir()
+    ck('accueil sans rien à faire : pas de pastille', 'Bonjour Kamel' in t and pas(g) == '', t[:80])
+    g.e = {'missions': [offre]}; t = revenir(g)
+    ck('une candidature arrive : l\'accueil ouvert l\'affiche tout seul', 'Elodie R. veut faire votre mission' in t and pas(g) == '1', t[:200])
+    g.e = {'jobs': [job('awaiting_payment')]}; t = revenir(g)
+    ck('mission acceptée, pas payée : « Payez pour confirmer »', 'Payez pour confirmer Elodie R.' in t and pas(g) == '1', t[:200])
+    if os.environ.get('IMAGE'): g.p.wait_for_timeout(3500); g.p.screenshot(path=os.environ['IMAGE'])
+    g.e = {'jobs': [job('paid')]}; t = revenir(g)
+    ck('mission payée : affichée comme confirmée, sans pastille', 'Mission confirmée avec Elodie R.' in t and pas(g) == '', t[:200])
+    g.e = {'jobs': [job('awaiting_payment', slot_start=heure(-1))]}; t = revenir(g)
+    ck('créneau commencé : on ne demande plus de payer', 'Payez' not in t, t[:200]); g.fin()
+    g = Page(nav, KAMEL, etat={'missions': [offre]}); g.ouvrir('#missions', attendre='#main h2'); g.p.wait_for_timeout(1000)
+    ck('la pastille est aussi sur les autres pages', pas(g) == '1'); g.fin()
+    g = Page(nav, ELODIE, etat={'jobs': [job('awaiting_payment')]}); t = g.ouvrir()
+    ck('intervenant accepté : prévenu d\'attendre le paiement', 'Votre candidature est acceptée' in t and 'Payez' not in t, t[:200])
+    g.e = {'jobs': [job('paid')]}; t = revenir(g); ck('intervenant : mission confirmée', 'Mission confirmée' in t, t[:200]); g.fin()
+    g = Page(nav, KAMEL, etat={'missions': [{**offre, 'title': '<img src=x onerror=alert(1)>'}]}); g.ouvrir()
+    ck('un titre piégé reste du texte', not g.p.query_selector('.alert img')); g.fin()
+    # Suivi : la prochaine mission en haut, le reste rangé
+    def j2(i, titre, statut, h, w=ELODIE, r=KAMEL): return {**job(statut, title=titre, slot_start=heure(h), slot_end=heure(h + 2)), 'id': i, 'worker': w, 'requester': r, 'price_cents': 5000, 'fee_cents': 750, 'validation': 'code'}
+    def d2(i, titre, statut, h): return {'id': i, 'title': titre, 'status': statut, 'slot_start': heure(h), 'slot_end': heure(h + 2), 'price_cents': 5000, 'city': 'Lyon', 'jobs': [], 'offers': []}
+    g = Page(nav, KAMEL, etat={'jobs': [j2(9, 'LOIN', 'paid', 90), j2(8, 'DEMAIN', 'paid', 15), j2(7, 'JEFAIS', 'paid', 40, KAMEL, ELODIE), j2(5, 'VIEILLE', 'split', -90), j2(4, 'ANNULEE', 'cancelled', -80)],
+        'missions': [d2(39, 'EXPIREE', 'closed', -3), d2(40, 'OUVERTE', 'open', 60)]})
+    g.ouvrir('#suivi', attendre='.card'); g.p.wait_for_timeout(600)
+    titres = lambda: g.p.eval_on_selector_all('#main .card h3', 'l => l.map(x => x.textContent)')
+    ck('suivi : la prochaine mission est tout en haut, puis dans l\'ordre des dates', titres() == ['DEMAIN', 'JEFAIS', 'OUVERTE', 'LOIN'], titres())
+    if os.environ.get('IMAGE'): g.p.wait_for_timeout(3500); g.p.screenshot(path=os.environ['IMAGE'].replace('.png', '-suivi.png'))
+    g.p.click('text=Missions terminées (3)', force=True); g.p.wait_for_timeout(800)
+    ck('suivi : les terminées s\'ouvrent dessous, la plus récente d\'abord', titres()[4:] == ['EXPIREE', 'ANNULEE', 'VIEILLE'], titres()); g.fin()
+    g = Page(nav, KAMEL); t = g.ouvrir('#suivi', attendre='#main h2'); g.p.wait_for_timeout(600); t = g.p.inner_text('#main')
+    ck('suivi vide : une phrase claire', 'Rien de prévu' in t and 'terminées' not in t, t[:100]); g.fin()
+    nav.close()
+print(f'\n{ko} échec(s) dans le navigateur'); sys.exit(1 if ko else 0)

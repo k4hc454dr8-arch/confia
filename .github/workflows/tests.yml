@@ -15,3 +15,5 @@ jobs:
         with: { deno-version: v2.x }
       - run: ls /usr/lib/postgresql/*/bin/initdb || (sudo apt-get update && sudo apt-get install -y postgresql)
       - run: tests/lancer.sh
+      # L'appli ouverte dans un vrai navigateur (Chrome est déjà installé sur les machines de GitHub)
+      - run: python3 -m venv /tmp/nav && /tmp/nav/bin/pip install -q playwright==1.63.0 && /tmp/nav/bin/python tests/navigateur.py

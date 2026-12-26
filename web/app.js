@@ -208,12 +208,44 @@ const consentBox = () => `<div class="lock"><h3>📍 Partage de position en dire
   <p class="mut">Pour rassurer les demandeurs, votre position est partagée avec eux <b>de 10 minutes avant le début jusqu'à la fin de chaque mission</b>, et uniquement à ce moment-là. Sans cet accord, vous ne pouvez pas proposer vos services.</p>
   <button class="btn" data-a="consentLoc">J'accepte le partage de position</button></div>`;
 
-// Missions du demandeur qui attendent sa réponse : créneau fini mais rien reçu, ou preuves à valider
-async function pendingAnswers() {
-  if (!S.session) return 0;
-  const { data } = await sb.from('jobs').select('status, missions(slot_end)').eq('requester', S.session.user.id).in('status', ['paid', 'in_review']);
-  return (data || []).filter(j => j.status === 'in_review' || Date.now() > Date.parse(j.missions.slot_end)).length;
+// Tout ce qui attend la personne, ou vient de changer, affiché dès l'accueil. `agir` : elle a quelque chose à faire (compté dans la pastille de « Suivi »).
+async function aFaire() {
+  if (!S.session) { S.todo = 0; S.sig = ''; return []; }
+  const uid = S.session.user.id, now = Date.now(), P = 'first_name,last_initial';
+  const [js, ms] = await Promise.all([
+    sb.from('jobs').select(`id, status, worker, started_at, missions(title, slot_start, slot_end), worker_p:profiles!jobs_worker_fkey(${P}), req_p:profiles!jobs_requester_fkey(${P})`)
+      .or(`worker.eq.${uid},requester.eq.${uid}`).in('status', ['awaiting_payment', 'paid', 'in_review', 'disputed']).order('id', { ascending: false }),
+    sb.from('missions').select(`id, title, offers(id, status, w:profiles!offers_worker_fkey(${P}))`).eq('requester', uid).eq('status', 'open').order('id', { ascending: false }),
+  ]);
+  if (js.error || ms.error) throw js.error || ms.error;
+  const l = [], add = (agir, h, t, d) => l.push({ agir, h, t, d });
+  for (const m of ms.data) {
+    const o = m.offers.filter(x => x.status === 'pending');
+    if (o.length) add(1, 'suivi', o.length > 1 ? `${o.length} candidatures à lire` : `${nm(o[0].w)} veut faire votre mission`, `« ${esc(m.title)} » : acceptez ou refusez. →`);
+  }
+  for (const j of js.data) {
+    const t = `« ${esc(j.missions.title)} »`, moi = j.worker === uid, debut = Date.parse(j.missions.slot_start), fin = Date.parse(j.missions.slot_end);
+    if (j.status === 'disputed') add(1, `litige-${j.id}`, 'Un litige est ouvert', `${t} : donnez votre version. →`);
+    else if (moi) {
+      if (j.status === 'awaiting_payment' && debut > now) add(0, 'suivi', 'Votre candidature est acceptée', `${t} : attendez le paiement avant de vous déplacer. →`);
+      if (j.status === 'paid') add(0, `travail-${j.id}`, j.started_at ? 'Mission en cours' : 'Mission confirmée', `${t}, ${slot(j.missions)}. →`);
+    } else if (j.status === 'awaiting_payment' && debut > now) add(1, 'suivi', `Payez pour confirmer ${nm(j.worker_p)}`, `${t} : la mission est acceptée, il reste à payer. →`);
+    else if (j.status === 'in_review' || (j.status === 'paid' && now > fin)) add(1, 'suivi', 'Une mission attend votre réponse', `${t} : validez, ou signalez un problème. →`);
+    else if (j.status === 'paid') add(0, `encours-${j.id}`, j.started_at ? 'Mission en cours' : `Mission confirmée avec ${nm(j.worker_p)}`, `${t}, ${slot(j.missions)}. →`);
+  }
+  l.sort((a, b) => b.agir - a.agir);
+  S.todo = l.filter(x => x.agir).length; S.sig = JSON.stringify(l); pastille();
+  return l;
 }
+const pastille = () => { const a = document.querySelector('#nav a[href="#suivi"]'); if (!a) return; a.querySelector('.pastille')?.remove(); if (S.todo) a.insertAdjacentHTML('beforeend', `<span class="pastille" aria-label="${S.todo} à faire">${S.todo}</span>`); };
+// Quelque chose a changé (candidature, paiement…) pendant que l'appli est ouverte : l'accueil et le suivi se mettent à jour tout seuls
+async function guetter() {
+  if (!S.session || document.hidden) return;
+  const avant = S.sig; try { await aFaire(); } catch { return; }
+  if (avant !== undefined && avant !== S.sig && ['accueil', 'suivi'].includes(route().name) && !$('#sheet').innerHTML) render();
+}
+setInterval(guetter, 30000);
+document.addEventListener('visibilitychange', guetter);
 
 const need = (what = 'agir') => `<div class="lock"><h3>${S.session ? 'Terminez votre vérification' : 'Inscription obligatoire'}</h3>
   <p class="mut">Vous pouvez tout regarder en visiteur. Pour ${what}, votre identité doit être vérifiée : email, mobile, pièce d'identité avec selfie, justificatif de domicile.</p>
@@ -230,7 +262,7 @@ const missionList = list => `<div class="chips">${[['all','Toutes'], ...GROUPS.m
 // Accueil d'une personne connectée : de grosses icônes, une action par case
 V.accueil = async () => {
   if (!S.session) return V.missions();
-  const [waiting, news, tm] = await Promise.all([pendingAnswers(), S.com?.joined ? sb.rpc('community_badge').then(r => r.data || 0) : 0, loadTeam()]);
+  const [liste, notif, news, tm] = await Promise.all([aFaire(), notifCoupee(), S.com?.joined ? sb.rpc('community_badge').then(r => r.data || 0) : 0, loadTeam()]);
   S.cNews = news; // la bulle affiche ce compteur
   loadInvite().catch(() => {}); // prêt avant l'appui sur « Partager »
   const tiles = [
@@ -242,7 +274,9 @@ V.accueil = async () => {
     ['aide', 'Comment ça marche', 'Prix, règles, annulation', 'aide'],
   ];
   return `<h2>Bonjour${S.me?.first_name ? ' ' + esc(S.me.first_name) : ''}</h2>
-  ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Validez, ou signalez un problème. →</span></a>` : ''}
+  ${liste.slice(0, 4).map(x => `<a class="alert" href="#${x.h}"><b>${x.t}</b><span>${x.d}</span></a>`).join('')}
+  ${liste.length > 4 ? `<a class="alert" href="#suivi"><b>Et ${liste.length - 4} de plus</b><span>Voir toutes mes missions. →</span></a>` : ''}
+  ${notif ? '<a class="alert" href="#notifs"><b>🔔 Notifications coupées sur ce téléphone</b><span>Activez-les pour être prévenu tout de suite. →</span></a>' : ''}
   ${!isVerified() ? `<a class="alert" href="#inscription"><b>Terminez votre inscription</b><span>Pour publier une demande ou postuler. →</span></a>` : ''}
   ${tm.team && tm.waiting ? `<a class="alert" href="#equipe"><b>✨ ${tm.waiting} personne${tm.waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Mon Confia, messages reçus. →</span></a>` : ''}
   <div class="tiles">${tiles.map(([h, t, d, p]) => `<a class="tile t-${h}" href="#${h}">${ico(p)}<b>${t}</b><span>${d}</span></a>`).join('')}</div>
@@ -254,13 +288,12 @@ V.missions = async () => {
   let q = sb.from('missions').select('*, req:profiles!missions_requester_fkey(id,first_name,last_initial,avatar_url,id_verified,address_ok,rating,rating_count,score,missions_done,quiz)')
     .eq('status', 'open').gt('slot_start', new Date().toISOString()).order('slot_start').limit(100);
   const grp = GROUPS.find(g => g[0] === S.filter); if (grp) q = q.in('category', [...grp[1].map(c => c[0]), ...(OLD[grp[0]] || [])]);
-  const { data: list = [] } = await q;
+  const { data: list, error } = await q;
+  if (error) throw error; // ne pas dire « aucune mission » quand c'est une panne
   // même jour : les demandeurs qui ont le plus de points d'abord
   const jour = m => new Date(m.slot_start).toLocaleDateString('sv');
   (list || []).sort((a, b) => jour(a).localeCompare(jour(b)) || (b.req?.score || 0) - (a.req?.score || 0));
-  const waiting = await pendingAnswers();
   return S.session ? `<h2>Missions disponibles</h2>${missionList(list)}` : `${`<div class="visit"><span><b>Mode visiteur</b> · Inscrivez-vous pour accéder à toutes les fonctionnalités et réserver le meilleur prestataire près de chez vous.</span><a href="#inscription">S'inscrire</a></div>`}
-  ${waiting ? `<a class="alert" href="#suivi"><b>${waiting} mission${waiting > 1 ? 's attendent' : ' attend'} votre réponse</b><span>Confirmez qu'elle a eu lieu, ou signalez un problème. L'argent reste bloqué en attendant. →</span></a>` : ''}
   <section class="hero"><h1>L'aide du quotidien, par des personnes vérifiées près de chez vous.</h1>
   <p>Ménage, courses, petits travaux, compagnie… Décrivez votre besoin en 2 minutes. Vous ne payez qu'une fois le travail validé.</p>
   <div class="cta"><a class="btn" href="#publier">Publier un besoin</a><button class="btn alt" data-a="toList">Voir les missions</button></div>
@@ -667,6 +700,8 @@ async function pushState() {
   if (Notification.permission === 'denied') return 'refuse';
   return Notification.permission === 'granted' && await pushSub().catch(() => null) ? 'oui' : 'non';
 }
+// Rappel sur l'accueil, sauf si la personne les a coupées elle-même
+const notifCoupee = async () => { try { return !localStorage.getItem('sansNotif') && ['non', 'refuse', 'installer'].includes(await pushState()); } catch { return false; } };
 const pushKeep = async sub => { const k = sub.toJSON(); await rpc('push_save', { p_endpoint: k.endpoint, p_p256dh: k.keys.p256dh, p_auth: k.keys.auth }); };
 // À chaque ouverture : ce téléphone reste relié au bon compte
 async function pushSync() { try { if (S.session && await pushState() === 'oui') { navigator.serviceWorker.register('sw.js'); await pushKeep(await pushSub()); } else await pushAsk(); } catch (e) { console.warn(e); } }
@@ -686,7 +721,7 @@ async function pushAsk() {
   const ask = () => { Notification.requestPermission().then(p => p === 'granted' && pushOn()).catch(e => console.warn(e)); };
   if (!isIOS && window.chrome) ask(); else addEventListener('click', ask, { once: true, capture: true });
 }
-navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string' && /^#[\w-]+$/.test(e.data.go)) { if (location.hash === e.data.go) render(); else location.hash = e.data.go; } });
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.maj) guetter(); if (typeof e.data?.go === 'string' && /^#[\w-]+$/.test(e.data.go)) { if (location.hash === e.data.go) render(); else location.hash = e.data.go; } });
 V.notifs = async () => {
   if (!S.session) return need('recevoir des notifications');
   const st = await pushState();
@@ -1202,13 +1237,20 @@ V.suivi = async () => {
 
   // celles qui ont expiré sans que personne soit choisi restent affichées 7 jours
   const miennes = (myMissions.data || []).filter(m => m.status === 'open' || (!(m.jobs || []).length && Date.now() - Date.parse(m.slot_start) < 7 * 86400000));
-  return `<h2 class="sec">Missions que je fais</h2>
-  ${work.map(workCard).join('')}
-  ${(offers.data || []).map(o => o.status === 'pending' ? `<div class="card">${waitBox(o)}</div>` : `<div class="card"><span class="badge o">Refusée</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">${['cancelled', 'closed'].includes(o.missions?.status) && o.auto_refused ? "La demande n'est plus en ligne." : 'Le demandeur a choisi une autre personne ou refusé.'} D'autres missions vous attendent.</p></div>`).join('')}
-  ${!work.length && !offers.data?.length ? '<p class="mut">Proposez vos services sur une mission, elle apparaîtra ici.</p>' : ''}
-  <h2 class="sec">Mes demandes</h2>
-  ${miennes.map(openCard).join('')}${asked.map(askCard).join('')}
-  ${!asked.length && !miennes.length ? '<p class="mut">Aucune demande. <a href="#publier">Publier une demande</a></p>' : ''}`;
+  // La prochaine mission tout en haut, quel que soit mon rôle ; ce qui est fini est rangé dessous, le plus récent d'abord
+  const refusee = o => `<div class="card"><span class="badge o">Refusée</span><h3 style="margin-top:8px">${esc(o.missions?.title)}</h3><p class="tiny">${['cancelled', 'closed'].includes(o.missions?.status) && o.auto_refused ? "La demande n'est plus en ligne." : 'Le demandeur a choisi une autre personne ou refusé.'} D'autres missions vous attendent.</p></div>`;
+  const vivant = x => ['awaiting_payment', 'paid', 'in_review', 'disputed'].includes(x.status);
+  const tout = [
+    ...work.map(j => ({ a: vivant(j), t: j.missions.slot_start, je: 1, h: () => workCard(j) })),
+    ...asked.map(j => ({ a: vivant(j), t: j.missions.slot_start, h: () => askCard(j) })),
+    ...(offers.data || []).map(o => ({ a: o.status === 'pending', t: o.missions?.slot_start || o.created_at, je: 1, h: () => o.status === 'pending' ? `<div class="card">${waitBox(o)}</div>` : refusee(o) })),
+    ...miennes.map(m => ({ a: m.status === 'open', t: m.slot_start, h: () => openCard(m) })),
+  ];
+  const carte = x => `<p class="role">${x.je ? '💪 Je fais cette mission' : '🙋 Ma demande'}</p>${x.h()}`;
+  const venir = tout.filter(x => x.a).sort((a, b) => Date.parse(a.t) - Date.parse(b.t)), finies = tout.filter(x => !x.a).sort((a, b) => Date.parse(b.t) - Date.parse(a.t));
+  return `<h2 class="sec">En cours et à venir</h2>
+  ${venir.map(carte).join('') || '<p class="mut">Rien de prévu. <a href="#publier">Publier une demande</a> ou <a href="#missions">trouver une mission</a>.</p>'}
+  ${finies.length ? `<button class="btn alt" data-a="finies" aria-expanded="${!!S.finies}" style="margin-top:24px">${S.finies ? 'Cacher les missions terminées' : `Missions terminées (${finies.length})`}</button>${S.finies ? finies.map(carte).join('') : ''}` : ''}`;
 };
 
 // Écran « mission en cours » de l'intervenant : carte, Commencer, preuves / code, Terminer, Annuler
@@ -1502,7 +1544,7 @@ function navBar(cur) {
   const map = {mission:'missions', inscription:'profil', questionnaire:'profil', admin:'profil', versements:'profil', aide:'profil', argent:'profil', score:'accueil', pseudo:'accueil', communaute:'accueil', ami:'accueil', connexion:'profil', motdepasse:'profil', travail:'suivi', encours:'suivi'};
   if (!S.session) map.accueil = 'missions';
   const c = map[cur] || cur;
-  $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}">${ico(d)}${l}</a>`).join('');
+  $('#nav').innerHTML = it.map(([v, l, d]) => `<a class="${c === v ? 'on' : ''}" href="#${v}">${ico(d)}${l}</a>`).join(''); pastille();
   $('#hdr').innerHTML = S.session ? `<a class="sm mint bprofil" href="#profil" aria-label="Mon profil, complété à ${pct(S.me)} %">${ico('profil')}<span>Profil ${pct(S.me)} %</span></a>` : `<a class="sm line" href="#connexion">Se connecter</a><a class="sm" href="#inscription">S'inscrire</a>`;
 }
 let rendering = 0;
@@ -1525,12 +1567,13 @@ async function render(go = false) {
   if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) eclair(main); }
   try {
     const html = await V[r.name](r.id);
+    window.appOuverte?.();
     if (my !== rendering) return;
     if (html !== old) show(html);
     if (KEEP.includes(r.name)) SEEN.set(key, html);
     if (r.name === 'travail' || r.name === 'encours') mountMap();
-    liveBar(r.name);
-  } catch (e) { console.error(e); if (my === rendering) show('<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p>'); }
+    liveBar(r.name); if (r.name !== 'accueil') aFaire().catch(() => {});
+  } catch (e) { console.error(e); window.appOuverte?.(); if (my === rendering) show('<p class="err" style="padding:20px 0">Impossible de charger. Vérifiez votre connexion.</p><button class="btn" onclick="location.reload()">Réessayer</button>'); }
 }
 (window.requestIdleCallback || setTimeout)(() => ['maison', 'loupe', 'plus', 'liste', 'profil', 'monnaie', 'aide', 'bulles', 'etoile', 'travaux', 'jardin', 'camion', 'coeur', 'patte', 'tel', 'livre', 'points', 'avatar', 'cloche', 'quiz', 'cle', 'sortie'].forEach(n => { new Image().src = `i3/${n}.webp`; }));
 const reload = async () => { await loadMe(); await render(); };
@@ -1944,6 +1987,7 @@ const A = {
     glide($('#prest'));
   },
   async withdraw(x) { const { error } = await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); if (error) toast('Impossible de retirer. Réessayez.'); render(); },
+  finies() { S.finies = !S.finies; render(); },
   async acceptOffer(x) {
     const { data: jobId, error } = await sb.rpc('accept_offer', { p_offer: +x });
     if (error) return toast(error.message);
@@ -2244,5 +2288,5 @@ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN
   await render();
   // retour de la vérification d'identité : on actualise quelques fois le temps que Stripe confirme
   if (location.hash === '#identite-retour') { location.hash = '#inscription'; for (let i = 0; i < 8 && !S.me?.id_verified; i++) { try { await fn('identity-start', { check: true }); } catch {} await reload(); if (S.me?.id_verified) break; await new Promise(r => setTimeout(r, 4000)); } }
-})();
+})().catch(e => { console.error(e); window.appPanne?.(); });
 }

@@ -647,3 +647,9 @@ nav{z-index:30}
   box-shadow:0 2px 6px rgba(14,124,102,.18);text-decoration:none}
 #hdr .sm.bprofil .i3{width:30px;height:30px;filter:saturate(.8)}
 #hdr .sm.bprofil:active{transform:translateY(2px) scale(.97);box-shadow:none}
+
+/* Nombre de choses à faire, sur « Suivi » */
+nav a{position:relative}
+.pastille{position:absolute;top:2px;left:calc(50% + 10px);min-width:20px;height:20px;padding:0 5px;border-radius:999px;box-sizing:border-box;
+  background:#C62828;color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center}
+.role{margin:18px 0 -4px;font-size:14px;font-weight:700;color:var(--mut)}
