@@ -53,7 +53,7 @@ class Page:
         try: s.p.wait_for_selector(attendre, timeout=ms, state='attached')
         except Exception: pass
         return s.p.inner_text('#main')
-    def fin(s): s.c.close()
+    def fin(s): s.c.unroute_all(behavior='ignoreErrors'); s.c.close()
 
 with sync_playwright() as pw:
     nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium'), args=['--no-sandbox'])
@@ -103,7 +103,7 @@ with sync_playwright() as pw:
     titres = lambda: g.p.eval_on_selector_all('#main .card h3', 'l => l.map(x => x.textContent)')
     ck('suivi : la prochaine mission est tout en haut, puis dans l\'ordre des dates', titres() == ['DEMAIN', 'JEFAIS', 'OUVERTE', 'LOIN'], titres())
     if os.environ.get('IMAGE'): g.p.wait_for_timeout(3500); g.p.screenshot(path=os.environ['IMAGE'].replace('.png', '-suivi.png'))
-    g.p.click('text=Missions terminées (3)', force=True); g.p.wait_for_timeout(800)
+    g.p.click('text=Missions terminées (3)'); g.p.wait_for_selector('text=VIEILLE', timeout=8000)
     ck('suivi : les terminées s\'ouvrent dessous, la plus récente d\'abord', titres()[4:] == ['EXPIREE', 'ANNULEE', 'VIEILLE'], titres()); g.fin()
     g = Page(nav, KAMEL); t = g.ouvrir('#suivi', attendre='#main h2'); g.p.wait_for_timeout(600); t = g.p.inner_text('#main')
     ck('suivi vide : une phrase claire', 'Rien de prévu' in t and 'terminées' not in t, t[:100]); g.fin()
