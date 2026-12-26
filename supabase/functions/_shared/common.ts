@@ -167,6 +167,12 @@ export async function fermerPaiement(job: any) {
 // Ouvre la page de contrôle d'identité, dans la limite permise (réglages identite_par_compte et identite_par_jour).
 // `cles` : empreintes de la personne (son compte, ou son email et son téléphone). `ancienne` : sa page précédente.
 export const empreinte = async (s: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}|${s}`)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+// Une box en IPv6 a des milliards d'adresses : on garde la partie commune (/64), sinon elle compterait pour autant de connexions
+export function memeConnexion(ip: string) {
+  if (!ip.includes(":") || /^::ffff:\d+\./i.test(ip)) return ip.replace(/^::ffff:/i, "");
+  const [g, d = ""] = ip.toLowerCase().split("%")[0].split("::"), a = g ? g.split(":") : [], z = d ? d.split(":") : [];
+  return [...a, ...(ip.includes("::") ? Array(Math.max(0, 8 - a.length - z.length)).fill("0") : []), ...z].slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
 export async function ouvrirIdentite(cles: string[], connexion: string | null, metadata: Record<string, string>, retour: string, ancienne?: string | null) {
   // Page déjà ouverte mais jamais utilisée : on rouvre la même, cela ne coûte rien et ne compte pas
   if (ancienne) try {
@@ -176,7 +182,7 @@ export async function ouvrirIdentite(cles: string[], connexion: string | null, m
   const r = sur(await admin.rpc("identite_essai", { p_cles: await Promise.all(cles.map(empreinte)), p_connexion: connexion ? await empreinte(connexion) : null })) as any;
   if (r.refus) throw new HttpError(429, r.refus === "compte" ? "Vous avez atteint le nombre de vérifications permis par jour. Réessayez dans 24 h."
     : r.refus === "connexion" ? "Trop de vérifications depuis cette connexion aujourd'hui. Réessayez demain."
-    : "Les vérifications d'identité sont en pause pour aujourd'hui. L'équipe est prévenue : réessayez demain.");
+    : "Les inscriptions sont en pause pour aujourd'hui. L'équipe est prévenue : réessayez demain.");
   let s: any;
   try {
     s = await stripe.identity.verificationSessions.create({
@@ -191,7 +197,7 @@ export async function ouvrirIdentite(cles: string[], connexion: string | null, m
 // Stripe vient de contrôler une pièce (contrôle payant) : on le compte, et on ferme la page si la limite est atteinte
 export async function compterIdentite(v: any, message: string) {
   if (v.status !== undefined && v.status !== "verified" && !v.last_error) return;
-  const trop = sur(await admin.rpc("identite_envoi", { p_session: v.id, p_message: message }));
+  const trop = sur(await admin.rpc("identite_envoi", { p_session: v.id, p_message: message, p_rate: v.status !== "verified" }));
   if (trop && v.status === "requires_input") try { await stripe.identity.verificationSessions.cancel(v.id); } catch (e) { console.error("fermeture de la page d'identité", e); }
 }
 

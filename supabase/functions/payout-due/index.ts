@@ -1,6 +1,7 @@
 // L'argent ne peut pas rester plus de 90 jours sur le compte Stripe d'un intervenant (règle Stripe, France).
 // L'intervenant peut virer son argent quand il veut. S'il l'oublie, cette fonction (chaque jour) le vire au bout de
-// `virement_auto_jours` (réglage, 75 au plus pour garder 15 jours de marge). Compte fermé : dès que l'argent est disponible.
+// `virement_auto_jours` (réglage, 75 au plus pour garder 15 jours de marge). Compte fermé : dès que l'argent est disponible,
+// sauf mission récente, litige ou contestation bancaire (au plus tard à 75 jours, à cause de la règle de Stripe).
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -94,6 +95,16 @@ Deno.serve(suivi(VERSION, async (req) => {
       const age = now - debut;
       if (body.dry) { out.push({ id: p.id, jours: Math.round(age / JOUR), dispo, attente, banque: !!p.payouts_enabled }); continue; }
       if (age < RAPPEL) continue;
+      if (ferme) {
+        const { data: raison, error: e3 } = await db.rpc("virement_ferme_bloque", { p_user: p.id });
+        if (e3) throw e3;
+        if (raison && age < 75 * JOUR) {
+          if (raison !== "mission_recente") await db.rpc("alerter", { p_genre: "compte_ferme_bloque", p_ref: p.id, p_message: `Compte fermé : ${((dispo + attente) / 100).toFixed(2).replace(".", ",")} € retenus (${raison === "contestation" ? "contestation bancaire" : "litige"}). Si cet argent doit revenir à Confia, reprenez-le dans Stripe : il part tout seul dans ${Math.ceil((75 * JOUR - age) / JOUR)} jours.` });
+          out.push({ id: p.id, action: "retenu", raison });
+          continue;
+        }
+        await db.rpc("alerte_finie", { p_genre: "compte_ferme_bloque", p_ref: p.id });
+      }
 
       // un seul message par semaine et par personne
       const prevenu = p.payout_warned_at ? (now - Math.floor(new Date(p.payout_warned_at).getTime() / 1000)) : Infinity;

@@ -912,7 +912,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <div class="card"><h3>10. Responsabilité</h3><p>Confia vérifie l'identité et le domicile de ses membres, mais ne peut pas garantir la qualité d'une prestation ni le comportement d'une personne. Le demandeur et l'intervenant restent responsables l'un envers l'autre.</p>
 <p>Chacun reste responsable des dommages qu'il cause. Il est fortement conseillé à l'intervenant de disposer d'une assurance responsabilité civile.</p>
 <p>Confia s'efforce d'assurer un service continu, sans pouvoir le garantir en cas de panne ou de maintenance.</p></div>
-<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie.</p></div>
+<div class="card"><h3>11. Fermer son compte</h3><p>Vous pouvez fermer votre compte à tout moment, en bas de la page Mon profil ou en écrivant à ${MAIL}, après avoir terminé vos missions en cours et viré l'argent de votre porte-monnaie. L'argent qui y reste est viré sur votre compte bancaire 14 jours après votre dernière mission payée. En cas de contestation bancaire ou de litige, il est retenu jusqu'à la réponse, et 75 jours au plus.</p></div>
 <div class="card"><h3>12. Modification et droit applicable</h3><p>Ces conditions peuvent être modifiées. Les membres sont prévenus avant l'entrée en vigueur des changements. Le droit français s'applique. En cas de litige, une solution amiable est recherchée en priorité, notamment par la médiation indiquée dans les mentions légales.</p></div>`;
 
 V.profil = async () => {
@@ -1685,7 +1685,7 @@ const A = {
       <p><b>Ce qui est effacé :</b> votre nom, votre téléphone, votre date et votre lieu de naissance, votre adresse, votre justificatif de domicile, votre photo, votre pseudo, vos messages privés et vos amis.</p>
       <p><b>Ce qui reste :</b> les factures des missions terminées, que la loi oblige à conserver, et vos messages dans le chat public, qui ne seront plus reliés à votre nom.</p>
       <p><b>C'est définitif.</b> Vous ne pourrez plus vous connecter avec cette adresse e-mail.</p>
-      <p class="tiny">Si de l'argent vous attend dans votre porte-monnaie, virez-le avant de fermer.</p>
+      <p class="tiny">Si de l'argent vous attend dans votre porte-monnaie, virez-le avant de fermer. Sinon, il part vers votre banque 14 jours après votre dernière mission payée, ou après la fin d'une contestation.</p>
       <label for="cfm">Écrivez FERMER pour confirmer</label><input id="cfm" autocapitalize="characters" autocomplete="off" placeholder="FERMER">
       <button class="btn red" data-a="closeGo">Fermer définitivement mon compte</button>`);
   },

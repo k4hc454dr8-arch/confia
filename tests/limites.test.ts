@@ -29,12 +29,26 @@ t("L4. Plusieurs pièces envoyées sur la même page : comptées aussi, puis la 
 t("L5. Stripe en panne : l'essai est rendu", async () => {
   const u = await B.membre({ verifie: false }); S.panne = /POST identity/; for (let i = 0; i < 5; i++) egal(await ouvrir(u), 500); S.panne = null; egal(await ouvrir(u), 200);
 });
-t("L6. Plafond du jour : alerte à la moitié, blocage au bout, et ouvrir des pages gratuites ne bloque personne", async () => {
-  await reglage("identite_par_jour", 10);
-  for (let i = 0; i < 12; i++) egal(await ouvrir(await B.membre({ verifie: false })), 200); egal((await B.alertes("identite_jour")).length, 0);
-  const l = []; for (let i = 0; i < 5; i++) { const u = await B.membre({ verifie: false }); l.push(u); await ouvrir(u); await rate(u); }
-  egal(await ouvrir(await B.membre({ verifie: false })), 200); egal((await B.alertes("identite_jour")).length, 1);
-  for (const u of l) { await ouvrir(u); await rate(u); } const r = await B.appel("identity-start", {}, await B.membre({ verifie: false })); egal(r.status, 429); assertMatch(r.d.error, /en pause/); await reglage("identite_par_jour", 100);
+const essai = async (cle: string, ip: string | null) => (await sql`select identite_essai(${[cle]}, ${ip}) r`)[0].r as any;
+const rates = async (n: number, prefixe: string) => { for (let i = 0; i < n; i++) await sql`insert into identite_essais(cles, connexion, envois, echecs) values (${[prefixe + i]}, ${prefixe + i}, ${["e"]}, 1)`; };
+t("L6a. Des faux comptes ratent 100 contrôles : les vraies personnes s'inscrivent encore, les membres ne sont pas touchés", async () => {
+  await rates(49, "a"); await essai("x0", "ip0"); egal((await B.alertes("identite_jour")).length, 0); await rates(51, "b");
+  assert((await essai("vraie", "maison")).id); egal((await B.alertes("identite_jour")).length, 1); egal((await essai("vraie", "maison")).refus, "compte");
+  assert((await essai("conjoint", "maison")).id); egal((await essai("troisieme", "maison")).refus, "connexion"); // mode protégé : 2 par connexion
+  const m = await B.membre({ verifie: false }); egal(await ouvrir(m), 200); await rate(m); egal(await ouvrir(m), 200);
+});
+t("L6b. 300 ratés : inscriptions arrêtées et administrateur prévenu, les membres passent toujours ; reprise toute seule", async () => {
+  await rates(300, "c"); egal((await essai("vraie", "maison")).refus, "jour"); egal((await B.alertes("identite_arret")).length, 1); egal(await ouvrir(await B.membre({ verifie: false })), 200);
+  await sql`update identite_essais set cree_at = now() - interval '25 hours'`; assert((await essai("vraie", "maison")).id);
+});
+t("L6c. Une connexion qui rate 6 contrôles est arrêtée, elle seule ; les contrôles réussis n'usent rien", async () => {
+  for (let i = 0; i < 6; i++) { const r = await essai("f" + i, "robot"); await sql`update identite_essais set session_id = ${"s" + i} where id = ${r.id}`; await sql`select identite_envoi(${"s" + i}, ${"m" + i}, true)`; }
+  egal((await essai("f9", "robot")).refus, "connexion"); assert((await essai("autre", "maison")).id);
+  for (let i = 0; i < 120; i++) await sql`insert into identite_essais(cles, connexion, envois, echecs) values (${["ok" + i]}, ${"ok" + i}, ${["e"]}, 0)`; for (const k of ["p1", "p2", "p3"]) assert((await essai(k, "famille")).id);
+});
+t("L6d. Une même box en IPv6 compte pour une seule connexion", async () => {
+  const s = async (ip: string) => { const n = String(1000000 + Math.floor(Math.random() * 8e6)); await B.appel("signup", { action: "start", first_name: "Léa", last_name: "Martin", birth_city: "Lyon", birth_country: "France", birthdate: "1990-01-01", email: `v6${n}@x.fr`, phone: "+3368" + n, photo: "data:image/jpeg;base64,AAAA" }, undefined, "POST", { "x-forwarded-for": ip }); };
+  await s("2a01:e0a:12:3450:aaaa:1:2:3"); await s("2a01:0e0a:0012:3450::9"); await s("2a01:e0a:12:9999::9"); const [r] = await sql`select count(distinct connexion)::int n, count(*)::int t from identite_essais`; egal([r.n, r.t], [2, 3]);
 });
 t("L7. Inscription : changer d'email ne remet pas le compteur à zéro si le téléphone est le même", async () => {
   const tel = "+3367" + String(1000000 + Math.floor(Math.random() * 8e6)), s = (i: number) => B.appel("signup", { action: "start", first_name: "Léa", last_name: "Martin", birth_city: "Lyon", birth_country: "France", birthdate: "1990-01-01", email: `l7${tel.slice(4)}-${i}@x.fr`, phone: tel, photo: "data:image/jpeg;base64,AAAA" }, undefined, "POST", { "x-forwarded-for": "7.7.7." + i });
@@ -43,10 +57,10 @@ t("L7. Inscription : changer d'email ne remet pas le compteur à zéro si le té
 });
 t("L8. Un membre ne peut ni lire ni vider les compteurs, ni changer les réglages", async () => {
   const u = await B.membre(); for (const x of ["identite_essais", "app_config"]) { egal((await B.api(u, "GET", x)).ok, false); egal((await B.api(u, "DELETE", x + "?id=not.is.null")).ok, false); }
-  for (const [f, b] of [["identite_essai", { p_cles: ["a"], p_connexion: null }], ["identite_envoi", { p_session: "a", p_message: "b" }], ["identite_compte", { p_cles: ["a"] }], ["reglage", { p_cle: "cron_secret", p_defaut: 1, p_min: 0, p_max: 9 }], ["sauvegarde_ok", {}]] as [string, unknown][]) egal((await B.rpc(u, f, b)).ok, false, f);
+  for (const [f, b] of [["identite_essai", { p_cles: ["a"], p_connexion: null }], ["identite_envoi", { p_session: "a", p_message: "b", p_rate: true }], ["identite_compte", { p_cles: ["a"] }], ["reglage", { p_cle: "cron_secret", p_defaut: 1, p_min: 0, p_max: 9 }], ["sauvegarde_ok", {}], ["virement_ferme_bloque", { p_user: u }], ["relance_litiges", {}]] as [string, unknown][]) egal((await B.rpc(u, f, b)).ok, false, f);
 });
 t("L9. Stripe envoie deux fois le même message : compté une fois ; identité validée : acceptée comme avant", async () => {
-  const u = await B.membre({ verifie: false }); await ouvrir(u); const i = await page(u); const [{ a }] = await sql`select identite_envoi(${i}, 'evt_x') a`; await sql`select identite_envoi(${i}, 'evt_x')`; egal(a, false); egal((await sql`select envois from identite_essais`)[0].envois, ["evt_x"]);
+  const u = await B.membre({ verifie: false }); await ouvrir(u); const i = await page(u); const [{ a }] = await sql`select identite_envoi(${i}, 'evt_x', false) a`; await sql`select identite_envoi(${i}, 'evt_x', false)`; egal(a, false); egal((await sql`select envois from identite_essais`)[0].envois, ["evt_x"]);
   Object.assign(S.identites.get(i), { status: "verified", metadata: { user_id: u } }); egal(await B.webhook("identity.verification_session.verified", S.identites.get(i)), 200); egal((await sql`select id_verified from profiles where id = ${u}`)[0].id_verified, true);
 });
 
@@ -83,6 +97,20 @@ t("C6. L'intervenant ne peut pas lire le code ; un essai raté ne termine pas la
   egal((await act(j, w, "submit", { code: code === "1111" ? "2222" : "1111" })).d.left, 4); egal((await B.job(j)).status, "paid"); egal((await act(j, w, "submit", { code })).d.flagged, false);
 });
 
+// ───────── Litige sans réponse de l'équipe ─────────
+t("C7. L'administrateur est prévenu à l'ouverture du litige, puis une fois par jour ; rien n'est payé tant qu'il ne tranche pas", async () => {
+  const { w, j } = await pretes(), a = await B.membre({ admin: true }); await act(j, w, "submit"); await plusTard(j, 49); const [z] = await sql`select id from disputes where job_id = ${j}`;
+  egal((await sql`select 1 from net.appels where body->>'type' = 'dispute' and body->>'id' = ${String(z.id)}`).length, 1);
+  await sql`update alertes set fermee_at = now()`; await sql`update disputes set status = 'refund' where job_id <> ${j} and status = 'open'`; await sql`delete from alertes where genre = 'litige_attente'`;
+  await sql`select veille()`; egal((await B.alertes("litige_attente")).length, 0); // moins de 24 h
+  await sql`update disputes set created_at = now() - interval '3 days' where id = ${z.id}`; await sql`select veille()`; await sql`select veille()`;
+  const l = await B.alertes("litige_attente"); egal(l.length, 1); assertMatch(l[0].message, /^1 litige.*3 jour.*50,00 €/);
+  await sql`update alertes set fermee_at = now()`; await sql`select veille()`; egal((await B.alertes("litige_attente")).length, 0); // lu : pas de deuxième rappel le même jour
+  await sql`update alertes set ref = '2020-01-01', fermee_at = null where genre = 'litige_attente'`; await sql`select veille()`; const m = await B.alertes("litige_attente"); egal(m.length, 1); assert(m[0].ref !== "2020-01-01");
+  await sql`update disputes set created_at = now() - interval '60 days' where id = ${z.id}`; await B.appel("release-due", {}); egal((await B.job(j)).status, "disputed"); egal([verse(), rend()], [[], []]);
+  egal((await B.appel("admin-decide", { dispute_id: z.id, decision: "refund" }, a)).status, 200); await sql`select veille()`; egal((await B.alertes("litige_attente")).length, 0);
+});
+
 // ───────── L'argent oublié dans le porte-monnaie ─────────
 const jour = (n: number) => Math.floor(Date.now() / 1000) - n * 86400;
 const riche = async (ages: [number, number?][], solde = 4000) => { const w = await B.membre(), c = "acct_" + w.slice(0, 8); S.soldes.set(c, solde); S.mouvements.set(c, ages.map(([a, d], i) => ({ id: "x" + i, type: "payment", amount: 4000, created: jour(a), available_on: jour(d ?? a) }))); return { w, c }; };
@@ -97,6 +125,19 @@ t("V2. Argent pas encore disponible au dernier virement : il n'est plus oublié"
 t("V3. Compte fermé : viré dès que l'argent est disponible. Déjà viré : pas une deuxième fois", async () => {
   const { w, c } = await riche([[1]]); egal(await passe(c), []); await sql`update profiles set closed_at = now() where id = ${w}`; egal(await passe(c), [4000]);
   S.payouts.set(c, [{ id: "p", status: "pending", created: Math.floor(Date.now() / 1000) }]); egal(await passe(c), []);
+});
+t("V5. Compte fermé avec une mission payée récemment : l'argent attend 14 jours", async () => {
+  const { w, j } = await B.payee({ debut: -1, fin: 1 }), c = "acct_" + w.slice(0, 8); await sql`update jobs set status = 'released', transfer_id = 'tr', closed_at = now() - interval '13 days' where id = ${j}`; await sql`update profiles set closed_at = now() where id = ${w}`;
+  S.soldes.set(c, 4000); S.mouvements.set(c, [{ id: "x", type: "payment", amount: 4000, created: jour(13), available_on: jour(12) }]); egal(await passe(c), []); await sql`update jobs set closed_at = now() - interval '14 days 1 hour' where id = ${j}`; egal(await passe(c), [4000]);
+});
+t("V6. Compte fermé avec une contestation bancaire ouverte ou perdue : retenu, administrateur prévenu ; gagnée : viré ; 75 jours au plus", async () => {
+  const { w, j } = await B.payee({ debut: -1, fin: 1 }), c = "acct_" + w.slice(0, 8), age = (n: number) => S.mouvements.set(c, [{ id: "x", type: "payment", amount: 4000, created: jour(n), available_on: jour(n) }]);
+  await sql`update jobs set status = 'released', transfer_id = 'tr', closed_at = now() - interval '40 days', banque = 'ouverte' where id = ${j}`; S.soldes.set(c, 4000); age(40);
+  egal(await passe(c), [4000]); S.idem.clear(); // compte ouvert : règle normale
+  await sql`update profiles set closed_at = now() where id = ${w}`; egal(await passe(c), []); egal((await B.alertes("compte_ferme_bloque")).filter((x: any) => x.ref === w).length, 1);
+  await sql`update jobs set banque = 'perdue' where id = ${j}`; egal(await passe(c), []);
+  await sql`update jobs set banque = 'gagnee' where id = ${j}`; egal(await passe(c), [4000]); egal((await B.alertes("compte_ferme_bloque")).filter((x: any) => x.ref === w).length, 0);
+  await sql`update jobs set banque = 'ouverte' where id = ${j}`; S.idem.clear(); age(76); egal(await passe(c), [4000]);
 });
 t("V4. Sans compte bancaire valide : pas de virement, un message par semaine", async () => {
   const { w, c } = await riche([[15]]); S.restreints.add(c); egal(await passe(c), []); egal((await sql`select payout_warned_at from profiles_private where id = ${w}`)[0].payout_warned_at !== null, true); S.restreints.delete(c);

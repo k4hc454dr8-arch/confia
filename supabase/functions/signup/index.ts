@@ -6,7 +6,7 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { alerter, HttpError, identiteDejaPrise, lireIdentite, ouvrirIdentite } from "../_shared/common.ts";
+import { alerter, HttpError, identiteDejaPrise, lireIdentite, memeConnexion, ouvrirIdentite } from "../_shared/common.ts";
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -25,7 +25,7 @@ async function newSession(x: { id: string; email: string; phone: string; identit
   await db.from("signups").update({ identity_session_id: s.id, status: "identity" }).eq("id", x.id);
   return s.url;
 }
-const connexion = (req: Request) => (req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+const connexion = (req: Request) => memeConnexion((req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim());
 
 async function load(b: any) {
   const { data } = await db.from("signups").select("*").eq("id", String(b.id ?? "")).maybeSingle();
