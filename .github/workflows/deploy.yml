@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Numéro de version sur les fichiers du site : le téléphone recharge les nouveaux dès que la page est rechargée
       - run: |
           V="${GITHUB_SHA::8}"
