@@ -25,7 +25,7 @@ jobs:
           V="${GITHUB_SHA::8}"
           sed -i -E "s/(src|href)=\"(app\.js|config\.js|style\.css)\"/\1=\"\2?v=$V\"/" web/index.html
           test "$(grep -cE "(app\.js|config\.js|style\.css)\?v=$V" web/index.html)" = 3
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: d
