@@ -10,9 +10,9 @@
 // Retour de Stripe dans la fenêtre ouverte par l'appli iPhone / Android : on renvoie vers l'appli
 (function () { try { if (window.NATIF || sessionStorage.getItem('appli') !== '1') return; } catch (e) { return; }
   var h = /^#[a-z-]{1,40}$/.test(location.hash) ? location.hash.slice(1) : 'accueil', l = 'confia://' + h;
-  location.href = l;
-  document.addEventListener('DOMContentLoaded', function () { document.body.innerHTML = '<div style="font:18px/1.5 system-ui,sans-serif;text-align:center;padding:28vh 20px 0"><p>C\'est enregistré.</p><p><a style="display:block;max-width:420px;margin:auto;background:#0E7C66;color:#fff;font-weight:700;text-decoration:none;border-radius:999px;padding:16px" href="' + l + '">Revenir dans Confia</a></p></div>'; });
-  window.stop && document.addEventListener('DOMContentLoaded', function () { window.stop(); });
+  window.appOuverte = window.appPanne = function () {}; document.documentElement.style.visibility = 'hidden';
+  document.addEventListener('DOMContentLoaded', function () { document.body.innerHTML = '<div style="font:18px/1.5 system-ui,sans-serif;text-align:center;padding:28vh 20px 0"><p>Vous pouvez revenir dans l\'application.</p><p><a style="display:block;max-width:420px;margin:auto;background:#0E7C66;color:#fff;font-weight:700;text-decoration:none;border-radius:999px;padding:16px" href="' + l + '">Revenir dans Confia</a></p></div>'; document.documentElement.style.visibility = ''; setTimeout(function () { location.href = l; }, 100); });
+  window.RETOUR = true;
 })();
 </script>
 <link rel="manifest" href="manifest.webmanifest">

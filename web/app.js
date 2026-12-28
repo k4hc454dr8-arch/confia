@@ -2333,6 +2333,7 @@ addEventListener('hashchange', () => { sheet(''); clearInterval(followTimer); cl
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' || ev === 'SIGNED_IN') setTimeout(() => loadMe().then(() => { if (S.session) { regSet(null); pushSync(); } if (!afterLink()) render(); }), 0); });
 
 (async () => {
+  if (window.RETOUR) return; // fenêtre de Stripe ouverte par l'appli : index.html renvoie vers elle
   if (!cfg.supabaseUrl) { $('#main').innerHTML = '<p class="err" style="padding:20px 0">Configuration manquante : voir le guide (README).</p>'; return; }
   await loadMe();
   if (S.session) { regSet(null); pushSync(); }
