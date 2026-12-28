@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Confia</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;text-align:center;padding:30vh 20px 0;color:#16231D}</style></head>
+<body><p id="p">Ouverture de la page sécurisée…</p>
+<script>
+// L'appli iPhone / Android ouvre Stripe dans une fenêtre du navigateur. On note dans cette fenêtre qu'elle vient de l'appli,
+// pour y revenir ensuite (voir index.html). Seules les pages de Stripe sont acceptées.
+(function () {
+  var u; try { u = new URL(decodeURIComponent(location.hash.slice(1))); } catch (e) {}
+  if (!u || u.protocol !== 'https:' || !/^[a-z0-9-]+\.stripe\.com$/.test(u.hostname) || u.username || u.port) { document.getElementById('p').textContent = 'Lien non valide.'; return; }
+  try { sessionStorage.setItem('appli', '1'); } catch (e) {}
+  location.replace(u.href);
+})();
+</script></body></html>

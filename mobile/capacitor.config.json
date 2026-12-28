@@ -1,0 +1,8 @@
+{
+  "appId": "fr.confiaservice.app",
+  "appName": "Confia",
+  "webDir": "www",
+  "backgroundColor": "#eef2ef",
+  "ios": { "contentInset": "never", "preferredContentMode": "mobile" },
+  "plugins": { "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#b8f5d0", "showSpinner": false } }
+}

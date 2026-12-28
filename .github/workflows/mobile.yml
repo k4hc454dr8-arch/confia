@@ -1,0 +1,46 @@
+# Fabrique les applis Android et iPhone (versions d'essai, non signées) et les ouvre sur un téléphone virtuel.
+name: Applis iPhone et Android
+on:
+  push: { branches: [mobile] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: mobile, cancel-in-progress: true }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci && mkdir -p www && cp ../web/index.html www/ && npx cap add android && node preparer.mjs && npx --yes @capacitor/assets@3 generate --android --iconBackgroundColor '#b8f5d0' --splashBackgroundColor '#b8f5d0' && npx cap sync android
+      - run: ./gradlew assembleDebug bundleRelease --no-daemon -q
+        working-directory: mobile/android
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          working-directory: mobile
+          script: bash essai-android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android, path: "mobile/sortie/*\nmobile/android/app/build/outputs/apk/debug/*.apk\nmobile/android/app/build/outputs/bundle/release/*.aab" }
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci && mkdir -p www && cp ../web/index.html www/ && npx cap add ios && node preparer.mjs && npx --yes @capacitor/assets@3 generate --ios && npx cap sync ios
+      - run: bash essai-iphone.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone, path: mobile/sortie/* }

@@ -719,10 +719,13 @@ V.pseudo = async () => {
 };
 
 // ───────── Notifications sur le téléphone ─────────
+// Pages de Stripe : dans l'appli iPhone / Android, elles s'ouvrent dans une fenêtre sécurisée qui revient toute seule
+const aller = url => { if (window.NATIF) NATIF.ouvrir(url); else location.href = url; };
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isApp = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushSub = async () => (await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription()) || null;
 async function pushState() {
+  if (window.NATIF) return 'impossible'; // appli des magasins : notifications Apple / Google, à brancher avec leurs comptes
   if (isIOS && !isApp()) return 'installer';
   if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'impossible';
   if (Notification.permission === 'denied') return 'refuse';
@@ -1652,7 +1655,7 @@ const A = {
   async loginMail() {
     S.email = val('em').toLowerCase().replace(/\s/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(S.email)) return err('e1', 'Adresse email invalide.');
-    const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    const { error } = await sb.auth.signInWithOtp({ email: S.email, options: { shouldCreateUser: false, emailRedirectTo: window.NATIF ? 'https://confia-service.fr/' : location.origin + location.pathname } });
     if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : /signups? not allowed|not found/i.test(error.message) ? "Aucun compte avec cet email. Créez un compte." : "L'envoi de l'email a échoué.");
     S.mailSent = true; await render(); toast('Email envoyé. Regardez votre boîte mail (et les spams).', 6000);
   },
@@ -1669,11 +1672,11 @@ const A = {
     const out = await fn('signup', { action: 'start', first_name: r.first_name, last_name: r.last_name, birthdate: r.birthdate, birth_city: r.birth_city, birth_country: r.birth_country, email: r.email, phone, photo: r.photo }).catch(e => (err('e3', e.message), null));
     if (!out) return;
     regSet({ id: out.id, token: out.token, email: r.email, state: 'identity' });
-    location.href = out.url;
+    aller(out.url);
   },
   async regRetry() {
     const R = regGet(); if (!R) return render();
-    const { url } = await fn('signup', { action: 'retry', id: R.id, token: R.token }); location.href = url;
+    const { url } = await fn('signup', { action: 'retry', id: R.id, token: R.token }); aller(url);
   },
   async regCheck() { await regFinish(); },
   async regComplete(x, e, k, btn) {
@@ -1701,7 +1704,7 @@ const A = {
   regRestart() { regSet(null); S.regStatus = null; render(); },
   async resendReg() {
     const R = regGet(); if (!R) return render();
-    const { error } = await sb.auth.signInWithOtp({ email: R.email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    const { error } = await sb.auth.signInWithOtp({ email: R.email, options: { shouldCreateUser: false, emailRedirectTo: window.NATIF ? 'https://confia-service.fr/' : location.origin + location.pathname } });
     if (error) return err('e1', /rate|limit|seconds/i.test(error.message) ? 'Trop de demandes : attendez quelques minutes avant de réessayer.' : "L'envoi de l'email a échoué.");
     toast('Email renvoyé.', 5000);
   },
@@ -1728,7 +1731,7 @@ const A = {
     if (!S.me?.avatar_url) { await loadMe(); return err('e3', 'Ajoutez votre photo de profil pour continuer.'); }
     await reload();
   },
-  async identity() { const { url } = await fn('identity-start'); location.href = url; },
+  async identity() { const { url } = await fn('identity-start'); aller(url); },
   async refresh() { try { await fn('identity-start', { check: true }); } catch {} await reload(); },
   async sendAddress() {
     const addr = val('pa0'), f = $('#dom')?.files?.[0];
@@ -1761,7 +1764,7 @@ const A = {
     await sb.from('profiles_private').update({ location_consent_at: null }).eq('id', S.session.user.id);
     S.priv.location_consent_at = null; toast('Accord retiré : vous ne pouvez plus proposer vos services.'); render();
   },
-  async connect() { const { url } = await fn('connect-onboard'); location.href = url; },
+  async connect() { const { url } = await fn('connect-onboard'); aller(url); },
   async notifOn() {
     const p = await Notification.requestPermission();
     if (p === 'granted') {
@@ -1936,7 +1939,7 @@ const A = {
   },
   async share() {
     const inv = S.invite || await loadInvite();
-    const url = `${location.origin}/${inv?.code ? '?ref=' + inv.code : ''}`, text = "Je te conseille Confia : de l'aide du quotidien par des personnes vérifiées, près de chez toi.";
+    const url = `${window.NATIF ? 'https://confia-service.fr' : location.origin}/${inv?.code ? '?ref=' + inv.code : ''}`, text = "Je te conseille Confia : de l'aide du quotidien par des personnes vérifiées, près de chez toi.";
     if (navigator.share) { try { await navigator.share({ title: 'Confia', text, url }); } catch (e) { if (e.name !== 'AbortError') shareSheet(url); } return; }
     shareSheet(url);
   },
@@ -2029,7 +2032,7 @@ const A = {
   async acceptOffer(x) {
     const { data: jobId, error } = await sb.rpc('accept_offer', { p_offer: +x });
     if (error) return toast(msgErr(error));
-    const { url } = await fn('pay', { job_id: jobId }); location.href = url;
+    const { url } = await fn('pay', { job_id: jobId }); aller(url);
   },
   async refuseOffer(x) { const { error } = await sb.from('offers').update({ status: 'refused' }).eq('id', x); if (error) toast('Impossible de refuser. Réessayez.'); render(); },
   async cancelMission(x) { const { error } = await sb.from('missions').update({ status: 'cancelled' }).eq('id', x); toast(error ? "La demande n'a pas pu être annulée. Réessayez." : 'Demande annulée.'); render(); },
@@ -2047,7 +2050,7 @@ const A = {
     sheet(`<h3>Personne n'est venu ?</h3><p>L'intervenant est prévenu tout de suite. Il a <b>2 h</b> pour répondre. Sans réponse à la fin du créneau, vous êtes <b>remboursé en totalité</b> et il reçoit un carton jaune.</p><button class="btn red" data-a="absentGo" data-x="${x}">Oui, personne n'est venu</button>`);
   },
   async absentGo(x) { await fn('job-action', { job_id: +x, action: 'absent' }); sheet(''); toast("C'est noté. L'intervenant est prévenu."); render(); },
-  async pay(x) { const { url } = await fn('pay', { job_id: +x }); location.href = url; },
+  async pay(x) { const { url } = await fn('pay', { job_id: +x }); aller(url); },
   async confirm(x) { await fn('job-action', { job_id: +x, action: 'confirm' }); toast('Merci ! Le paiement est envoyé.'); render(); },
   report(x) { reportSheet(x, 'report'); },
   workerReport(x) { reportSheet(x, 'worker_report'); },
@@ -2256,7 +2259,7 @@ async function regPhoto(input) {
 }
 
 async function sendRegMail(email) {
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: window.NATIF ? 'https://confia-service.fr/' : location.origin + location.pathname } });
   if (error) toast(/rate|limit|seconds/i.test(error.message) ? "Trop d'emails envoyés : touchez « Renvoyer l'email » dans quelques minutes." : "L'envoi de l'email a échoué : touchez « Renvoyer l'email ».", 7000);
   else toast('Email de connexion envoyé ✓', 6000);
 }

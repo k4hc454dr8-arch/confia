@@ -120,6 +120,16 @@ with sync_playwright() as pw:
     g = Page(nav, ELODIE, etat={'gains': {'nombre': 2, 'net': 8502, 'frais': 1500, 'trimestres': [0, 0, 0, 8502]}}); g.ouvrir('#gains', attendre='#main .lock'); t = g.p.inner_text('#main')
     ck('intervenant : ses revenus de l\'année', '85,02' in t and 'octobre à décembre' in t, t[:200])
     g.p.goto(SITE + '#impots'); g.p.wait_for_timeout(1500); ck('intervenant : pas d\'accès à la déclaration', 'Accès réservé' in g.p.inner_text('#main')); g.fin()
+    # Appli iPhone / Android : aller chez Stripe et en revenir
+    g = Page(nav); vu = []; g.c.route('https://checkout.stripe.com/**', lambda r: (vu.append(r.request.url), r.fulfill(status=200, content_type='text/html', body='<p>Stripe</p>')))
+    g.p.goto(SITE + 'aller.html#' + 'https%3A%2F%2Fcheckout.stripe.com%2Fc%2Fx%3Fa%3D1%23b'); g.p.wait_for_timeout(800)
+    ck('appli : aller.html ouvre bien la page de Stripe', g.p.url == 'https://checkout.stripe.com/c/x?a=1#b', g.p.url)
+    g.p.goto(SITE + '#suivi', wait_until='commit'); g.p.wait_for_timeout(1500); lien = g.p.eval_on_selector('body a', 'a => a.href') if g.p.query_selector('body a') else ''
+    ck('appli : au retour, un bouton ramène dans l\'appli, au bon endroit', lien == 'confia://suivi', lien)
+    g.p.goto(SITE + '#suivi"><img src=x>', wait_until='commit'); g.p.reload(wait_until='commit'); g.p.wait_for_timeout(800); ck('  une adresse piégée ne passe pas', g.p.eval_on_selector('body a', 'a => a.href') == 'confia://accueil' and not g.p.query_selector('body img')); g.fin()
+    for mauvais in ['https://pirate.fr/', 'https://stripe.com.pirate.fr/', 'javascript:alert(1)', 'https://checkout.stripe.com@pirate.fr/', 'http://checkout.stripe.com/', '%E0%A4%A']:
+        g = Page(nav); g.p.goto(SITE + 'aller.html#' + mauvais); g.p.wait_for_timeout(300)
+        ck(f'  aller.html refuse {mauvais}', 'aller.html' in g.p.url and 'Lien non valide' in g.p.inner_text('body'), g.p.url); g.fin()
     # Comme une vraie appli : la page ne grossit pas avec deux doigts, et les photos s'ouvrent en grand
     c = nav.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, service_workers='block'); s = Page.__new__(Page)
     s.c, s.p, s.uid, s.ailleurs, s.casse, s.base, s.e, s.dehors = c, c.new_page(), None, 'abort', None, 'ok', {}, []
