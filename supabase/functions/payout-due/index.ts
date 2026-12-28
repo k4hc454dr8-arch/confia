@@ -6,15 +6,16 @@ import { ALERTE, retenue } from "../_shared/retenue.ts";
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { fetchLimite } from "../_shared/delai.ts";
 
 const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false }, global: { fetch: fetchLimite } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 const JOUR = 86400;
 const eur = (l: any[] | undefined) => (l ?? []).filter((x: any) => x.currency === "eur").reduce((s: number, x: any) => s + x.amount, 0);
 
 async function stripe(account: string, method: string, path: string, form?: Record<string, string>, idem?: string) {
-  const r = await fetch(`https://api.stripe.com/v1/${path}`, {
+  const r = await fetchLimite(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", ...(account ? { "Stripe-Account": account } : {}),
@@ -29,7 +30,7 @@ async function stripe(account: string, method: string, path: string, form?: Reco
 
 async function peutRecevoir(account: string): Promise<boolean | null> {
   try {
-    const r = await fetch(`https://api.stripe.com/v2/core/accounts/${account}?include[0]=configuration.recipient`, { headers: { Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive" } });
+    const r = await fetchLimite(`https://api.stripe.com/v2/core/accounts/${account}?include[0]=configuration.recipient`, { headers: { Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive" } });
     if (!r.ok) return null;
     const s = (await r.json())?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status;
     return s ? s === "active" : null; // réponse inattendue : on ne change rien
@@ -38,7 +39,7 @@ async function peutRecevoir(account: string): Promise<boolean | null> {
 
 const notify = (type: string, id: string, extra: Record<string, unknown> = {}) =>
   db.from("app_config").select("value").eq("key", "cron_secret").single().then(({ data }) =>
-    fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/notify`, {
+    fetchLimite(`${Deno.env.get("SUPABASE_URL")}/functions/v1/notify`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-cron-secret": String(data?.value ?? "") },
       body: JSON.stringify({ type, id, ...extra }),

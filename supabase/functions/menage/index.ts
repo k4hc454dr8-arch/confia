@@ -7,8 +7,9 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { fetchLimite } from "../_shared/delai.ts";
 
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false }, global: { fetch: fetchLimite } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
 const JOUR = 86400_000;
@@ -76,6 +77,17 @@ Deno.serve(suivi(VERSION, async (req) => {
   const { error: e5 } = await admin.from("jobs").update({ before_lat: null, before_lng: null, after_lat: null, after_lng: null, start_lat: null, start_lng: null, end_lat: null, end_lng: null })
     .lt("closed_at", an(3)).not("start_lat", "is", null);
   if (e5) throw e5;
+
+  // 4. Fichiers que plus rien n'utilise : justificatif remplacé, ou resté après la fermeture d'un compte
+  const { data: restes, error: e7 } = await admin.rpc("fichiers_a_effacer");
+  if (e7) throw e7;
+  for (const bucket of ["address-docs", "avatars"]) {
+    const noms = (restes ?? []).filter((f: { bucket: string }) => f.bucket === bucket).map((f: { nom: string }) => f.nom);
+    for (let i = 0; i < noms.length; i += 100) {
+      const { error } = await admin.storage.from(bucket).remove(noms.slice(i, i + 100));
+      if (error) { console.error("fichiers inutilisés", error); rate = true; }
+    }
+  }
 
   if (!rate) await admin.rpc("tache_ok", { p_nom: "menage" });
   return json({ ok: !rate, inscriptions_perimees: perimees.length, photos_vues: photos.length, photos_effacees: efface });

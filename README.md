@@ -42,7 +42,7 @@ Reste à faire :
    (*Authentication → Sign In / Providers → Phone*) pour confirmer le mobile.
 3. **Stripe** (compte séparé « Confia ») : activer Connect (comptes Express) et Identity, puis 1 webhook vers
    `https://bsdmkjthbebklbwfgbph.supabase.co/functions/v1/stripe-webhook` avec
-   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.dispute.created`, `charge.dispute.closed`,
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.dispute.created`, `charge.dispute.closed`, `refund.failed`,
    `identity.verification_session.verified`, `identity.verification_session.requires_input`.
    L'état des comptes de versement est vérifié par l'appli elle-même (pas de 2e webhook).
 4. **Clés secrètes des fonctions** (Supabase → *Edge Functions → Secrets*) :

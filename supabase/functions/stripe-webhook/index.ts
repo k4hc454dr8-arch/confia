@@ -63,6 +63,13 @@ async function contestation(d: any, close: boolean) {
   await alerter("contestation_resultat", d.id, `Contestation bancaire ${perdue ? "perdue : la banque a rendu l'argent au demandeur, qui ne peut plus faire de demande. Si l'intervenant avait été payé et ne doit pas garder l'argent, reprenez-le dans Stripe (annuler le transfert)" : "gagnée : vous pouvez trancher le litige normalement"}${job ? ` (mission ${job.id})` : ""}.`);
 }
 
+// Stripe n'a pas pu rendre l'argent (carte fermée, par exemple) : il revient chez Confia et le demandeur n'a rien reçu
+async function remboursementEchoue(r: any) {
+  if (r.status !== "failed") return;
+  const job: any = r.payment_intent ? sur(await admin.from("jobs").select("id").eq("payment_intent_id", r.payment_intent).maybeSingle()) : null;
+  await alerter("remboursement_echoue", r.id, `Le remboursement de ${eur(r.amount)}${job ? ` de la mission ${job.id}` : ""} n'est pas arrivé : la banque l'a refusé. Le demandeur n'a rien reçu et l'argent est revenu sur le compte Stripe de Confia. Contactez-le pour le rembourser autrement.`);
+}
+
 Deno.serve(suivi(VERSION, async (req) => {
   const raw = await req.text(), sig = req.headers.get("stripe-signature") ?? "";
   let event;
@@ -77,6 +84,8 @@ Deno.serve(suivi(VERSION, async (req) => {
     case "checkout.session.async_payment_succeeded": await paiementRecu(event.data.object); break;
     case "charge.dispute.created": await contestation(event.data.object, false); break;
     case "charge.dispute.closed": await contestation(event.data.object, true); break;
+    case "refund.failed":
+    case "charge.refund.updated": await remboursementEchoue(event.data.object); break;
     case "identity.verification_session.verified":
     case "identity.verification_session.requires_input": {
       await compterIdentite(event.data.object, event.id);

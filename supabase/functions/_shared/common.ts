@@ -1,6 +1,7 @@
 // Outils communs aux fonctions serveur
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.45.4";
 import Stripe from "npm:stripe@16.12.0";
+import { fetchLimite } from "./delai.ts";
 
 export const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
 export const REVIEW_HOURS = Number(Deno.env.get("REVIEW_HOURS") ?? "6"); // délai de validation
@@ -19,13 +20,14 @@ export const RED_CARD_AFTER = 2;          // 2 cartons jaunes = carton rouge (ex
 export const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-06-20",
   httpClient: Stripe.createFetchHttpClient(),
+  timeout: 20_000, maxNetworkRetries: 2, // le SDK garde la même clé quand il réessaie : jamais deux paiements
 });
 
 // Client « admin » : contourne les règles RLS, à n'utiliser que côté serveur
 export const admin: SupabaseClient = createClient(
   Deno.env.get("SUPABASE_URL")!,
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  { auth: { persistSession: false } },
+  { auth: { persistSession: false }, global: { fetch: fetchLimite } },
 );
 
 export const cors = {
@@ -242,7 +244,7 @@ export async function applyIdentity(sessionId: string) {
   // En production, le nom et la date de naissance deviennent ceux de la pièce ; en test (fausse identité), on garde ceux saisis
   await note({ identity_status: "verified", identity_hash: hash, ...(v.livemode ? { last_name: o.last_name, birthdate: naissance } : {}) });
   sur(await admin.from("profiles").update({
-    id_verified: true, ...(v.livemode ? { first_name: o.first_name, last_initial: o.last_name.trim()[0].toUpperCase() } : {}),
+    id_verified: true, ...(v.livemode ? { first_name: o.first_name, last_initial: [...o.last_name.trim()][0].toUpperCase() } : {}),
   }).eq("id", uid));
   return "verified";
 }

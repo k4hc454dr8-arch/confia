@@ -6,10 +6,11 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { fetchLimite } from "../_shared/delai.ts";
 import { alerter, HttpError, identiteDejaPrise, lireIdentite, memeConnexion, ouvrirIdentite } from "../_shared/common.ts";
 
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false }, global: { fetch: fetchLimite } });
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -127,7 +128,7 @@ async function complete(b: any) {
   const path = `${uid}/${Date.now()}-justificatif.${m[1] === "application/pdf" ? "pdf" : m[1] === "image/png" ? "png" : "jpg"}`;
   const up = await db.storage.from("address-docs").upload(path, Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { contentType: m[1] });
   if (up.error) { await db.auth.admin.deleteUser(uid); return json({ error: "L'envoi du justificatif a échoué, veuillez réessayer." }, 500); }
-  await db.from("profiles").update({ first_name: s.first_name, last_initial: s.last_name.trim()[0].toUpperCase(), avatar_url: s.avatar_url, id_verified: true }).eq("id", uid);
+  await db.from("profiles").update({ first_name: s.first_name, last_initial: [...s.last_name.trim()][0].toUpperCase(), avatar_url: s.avatar_url, id_verified: true }).eq("id", uid);
   const { error: e2 } = await db.from("profiles_private").update({
     last_name: s.last_name, phone: s.phone, birthdate: s.birthdate, birth_city: s.birth_city, birth_country: s.birth_country,
     identity_session_id: s.identity_session_id, identity_status: "verified", identity_hash: s.identity_hash,

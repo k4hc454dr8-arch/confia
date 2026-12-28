@@ -4,9 +4,10 @@ import { retenue } from "../_shared/retenue.ts";
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { fetchLimite, sansReponse } from "../_shared/delai.ts";
 
 const KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false }, global: { fetch: fetchLimite } });
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -16,7 +17,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 
 // Appel à Stripe au nom du compte de l'intervenant
 async function stripe(account: string, method: string, path: string, form?: Record<string, string>, idem?: string) {
-  const r = await fetch(`https://api.stripe.com/v1/${path}`, {
+  const r = await fetchLimite(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${KEY}`, "Stripe-Version": "2026-12-16.endive", ...(account ? { "Stripe-Account": account } : {}),
@@ -70,6 +71,7 @@ Deno.serve(suivi(VERSION, async (req) => {
         return json({ ok: true, amount: p.amount, arrival: p.arrival_date, method: p.method });
       } catch (e) {
         console.error(e);
+        if (sansReponse(e)) return json({ error: "Stripe n'a pas répondu : le virement est peut-être parti. Attendez quelques minutes et regardez votre porte-monnaie avant de recommencer." }, 504);
         return json({ error: instant ? "Le virement instantané n'a pas marché. Votre argent est toujours là : essayez le virement classique." : "Le virement n'a pas marché. Votre argent est toujours là, réessayez plus tard." }, 502);
       }
     }

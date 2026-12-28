@@ -3,8 +3,9 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { fetchLimite } from "../_shared/delai.ts";
 
-const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false }, global: { fetch: fetchLimite } });
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
@@ -57,6 +58,9 @@ Deno.serve(suivi(VERSION, async (req) => {
     if (autres?.length) await db.storage.from("avatars").remove(autres.map((f) => `${uid}/${f.name}`));
     const jd = (fichiers as any)?.justificatif ?? null;
     if (jd) await db.storage.from("address-docs").remove([String(jd)]).catch(() => {});
+    // … et ceux qu'il avait remplacés. Ce qui échoue ici est repris par le ménage de la nuit (fichiers_a_effacer).
+    const { data: docs } = await db.storage.from("address-docs").list(uid, { limit: 1000 });
+    if (docs?.length) await db.storage.from("address-docs").remove(docs.map((f) => `${uid}/${f.name}`));
 
     // 4. L'adresse e-mail quitte le compte de connexion. Si cette étape échoue,
     //    le compte reste bloqué et vidé : on le signale sans alarmer la personne.

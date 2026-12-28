@@ -25,13 +25,14 @@ for (const [k, v] of Object.entries({
 export const S = {
   sessions: new Map<string, any>(), paiements: new Map<string, any>(), identites: new Map<string, any>(),
   remboursements: [] as any[], virements: [] as any[], payouts: new Map<string, any[]>(), mouvements: new Map<string, any[]>(), soldes: new Map<string, number>(),
-  autoPayouts: [] as any[], restreints: new Set<string>(), idem: new Map<string, any>(), panne: null as RegExp | null, lenteur: 0, n: 0,
+  autoPayouts: [] as any[], restreints: new Set<string>(), idem: new Map<string, any>(), panne: null as RegExp | null, muet: null as RegExp | null, comptes: [] as string[], lenteur: 0, n: 0,
 };
 const err = (m: string, code = "", s = 400) => new Response(JSON.stringify({ error: { type: "invalid_request_error", code, message: m } }), { status: s, headers: { "Content-Type": "application/json" } });
 const ok = (b: unknown) => new Response(JSON.stringify(b), { headers: { "Content-Type": "application/json", "request-id": "r" } });
 const id = (p: string) => `${p}_${++S.n}`;
 async function fauxStripe(req: Request): Promise<Response> {
   const u = new URL(req.url), p = u.pathname.replace("/v1/", ""), f = new URLSearchParams(req.method === "POST" ? await req.text() : "");
+  if (S.muet?.test(`${req.method} ${p}`)) return new Promise((_, non) => { const fin = () => non(new DOMException("Signal timed out.", "TimeoutError")); if (req.signal.aborted) fin(); req.signal.addEventListener("abort", fin); });
   if (S.lenteur) await new Promise((r) => setTimeout(r, S.lenteur));
   if (S.panne?.test(`${req.method} ${p}`)) return err("Panne simulée", "api_error", 402);
   const cle = req.headers.get("idempotency-key"), dejà = cle && S.idem.get(cle);
@@ -49,6 +50,8 @@ async function fauxStripe(req: Request): Promise<Response> {
     return ok(s);
   }
   if ((m = p.match(/^payment_intents\/(\w+)$/))) return ok(S.paiements.get(m[1]));
+  if (/core\/accounts$/.test(p)) { const r = { id: id("acct") }; S.comptes.push(r.id); return rend(r); }
+  if (/core\/account_links$/.test(p)) return ok({ url: "https://connect.stripe.com/x" });
   if ((m = p.match(/core\/accounts\/(\w+)$/))) return ok({ id: m[1], configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: S.restreints.has(m[1]) ? "restricted" : "active" } } } } } });
   if (p === "identity/verification_sessions") { const r = { id: id("vs"), status: "requires_input", url: "https://verify.stripe.com/x", last_error: null, metadata: {} }; S.identites.set(r.id, r); return rend(r); }
   if (p === "refunds") {
@@ -191,5 +194,5 @@ export const alertes = async (genre: string) => await sql`select * from alertes 
 export async function remise() {
   await sql`update jobs set status = 'cancelled', refund_id = 'x', transfer_id = 'x' where status in ('paid','in_review','awaiting_payment','disputed')`;
   await sql.unsafe("do $$ begin if to_regclass('public.alertes') is not null then delete from public.alertes; end if; end $$");
-  S.remboursements.length = S.virements.length = S.autoPayouts.length = 0; S.panne = null; S.lenteur = 0; rls.panne = null;
+  S.remboursements.length = S.virements.length = S.autoPayouts.length = 0; S.panne = S.muet = null; S.lenteur = 0; S.comptes.length = 0; rls.panne = null;
 }

@@ -2,7 +2,9 @@
 {
 const cfg = window.CONFIA || {};
 let viaLink = /access_token/.test(location.hash); // arrivée par le lien reçu par email
-const sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+// Un serveur qui ne répond pas ne bloque jamais l'écran. Plus long pour les photos et les documents.
+const fetchLimite = (u, o = {}) => fetch(u, { ...o, signal: o.signal ?? AbortSignal.timeout?.(/\/(storage|functions)\//.test(String(u?.url ?? u)) ? 90000 : 25000) });
+const sb = supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { global: { fetch: fetchLimite } });
 
 // ───────── Outils ─────────
 const $ = s => document.querySelector(s);
@@ -32,7 +34,7 @@ Object.assign(CATS, { travaux: 'Travaux', animaux: 'Animaux' }); // anciennes cl
 const OLD = { Travaux: ['travaux'], Animaux: ['animaux'] };
 const PHOTO_CATS = ['menage','repassage','grand_menage','vitres','rangement','absence','travaux','bricolage','peinture','montage','pose','reparation','jardin','tonte','haies','feuilles','terrasse','lavage_auto','demenagement','porter','dechetterie','garde_animaux','nourrir'];
 const byPhoto = c => PHOTO_CATS.includes(c);
-const ini = p => ((p?.first_name || '?')[0] + (p?.last_initial || '')).toUpperCase();
+const ini = p => ([...(p?.first_name || '?')][0] + (p?.last_initial || '').slice(0, 3)).toUpperCase();
 // Fiche d'une personne (photo, avis, réponses au questionnaire) : visible par ceux qui vont travailler avec elle
 const FICHES = [];
 const pts = n => `⭐ ${(n || 0).toLocaleString('fr-FR')} pts`;
@@ -47,7 +49,7 @@ const verdict = (j, worker) => {
 };
 const rateBtn = (j, p) => !(['released','split','refunded'].includes(j.status) || (j.cancel_reason === 'no_show' && j.requester === S.session?.user.id)) ? '' : S.myReviews?.[j.id] ? `<p class="tiny">Vous avez noté ${nm(p)} : ${'★'.repeat(S.myReviews[j.id])}</p>` : `<button class="btn alt" data-a="review" data-x="${j.id}" data-k="${nm(p)}">Noter ${nm(p)}</button>`;
 const ficheLink = p => { FICHES.push(p); return `<button class="tiny" style="all:unset;color:var(--mint-d,#0a7);font-size:13px;cursor:pointer;display:block;margin-top:2px" data-a="fiche" data-x="${FICHES.length - 1}">Voir sa fiche ›</button>`; };
-const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${ini(p)}</span>`;
+const av = (p, cls = 'av') => p?.avatar_url ? `<img class="${cls}" src="${esc(p.avatar_url)}" alt="" loading="lazy">` : `<span class="${cls}">${esc(ini(p))}</span>`;
 const nm = p => `${esc(p?.first_name || 'Utilisateur')} ${esc(p?.last_initial || '')}.`;
 const dt = d => new Date(d).toLocaleString('fr-FR', {weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 const hm = d => new Date(d).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
@@ -75,6 +77,8 @@ const codeOuvert = j => Date.now() <= Date.parse(j.missions.slot_end) + 2 * 3600
 const left = d => { const ms = Date.parse(d) - Date.now(); if (ms <= 0) return 'délai dépassé'; const h = Math.floor(ms/3600000), mn = Math.floor(ms%3600000/60000); return `${h} h ${String(mn).padStart(2,'0')}`; };
 let tt; const toast = (m, ms = 3500) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); };
 const val = id => ($('#' + id)?.value || '').trim();
+// Message écrit pour les membres (P0001), sinon une phrase claire : jamais de texte technique en anglais
+const msgErr = (e, repli = 'Connexion difficile, veuillez réessayer.') => e?.code === 'P0001' ? e.message : repli;
 const err = (id, m) => { const e = $('#' + id); if (e) e.textContent = m; };
 
 // Appel d'une fonction serveur, avec le message d'erreur lisible
@@ -1579,7 +1583,7 @@ async function render(go = false) {
 const reload = async () => { await loadMe(); await render(); };
 
 // ───────── Actions ─────────
-const busy = async (btn, f) => { if (btn) btn.disabled = true; try { await f(); } catch (e) { toast(e.message || 'Erreur'); } finally { if (btn && document.contains(btn)) btn.disabled = false; } };
+const busy = async (btn, f) => { if (btn) btn.disabled = true; try { await f(); } catch (e) { console.error(e); toast(e instanceof TypeError || e instanceof DOMException || !e?.message ? 'Connexion difficile, veuillez réessayer.' : e.message); } finally { if (btn && document.contains(btn)) btn.disabled = false; } };
 // Un proche peut avoir un fixe : on accepte tous les indicatifs français
 const m0proche = j => !!j.missions?.proche_id;
 // +33478123456 se lit mal : on l'affiche 04 78 12 34 56
@@ -1691,7 +1695,7 @@ const A = {
     if (b > lim) return err('e3', 'Vous devez avoir 18 ans ou plus pour vous inscrire.');
     const uid = S.session.user.id;
     // on enregistre d'abord les informations (la photo peut être ajoutée ensuite)
-    const { error: e1 } = await sb.from('profiles').update({ first_name: f, last_initial: l[0].toUpperCase() }).eq('id', uid);
+    const { error: e1 } = await sb.from('profiles').update({ first_name: f, last_initial: [...l][0].toUpperCase() }).eq('id', uid);
     if (e1) return err('e3', /vérifiée/.test(e1.message) ? e1.message : 'Enregistrement impossible, veuillez réessayer.');
     const { error } = await sb.from('profiles_private').update({ last_name: l, phone, birthdate: bd }).eq('id', uid);
     if (error) return err('e3', /vérifiée/.test(error.message) ? error.message : /duplicate|unique/i.test(error.message) ? 'Ce numéro est déjà utilisé par un autre compte. Un seul compte par personne.' : 'Enregistrement impossible, veuillez réessayer.');
@@ -1711,7 +1715,7 @@ const A = {
       const up = await sb.storage.from('address-docs').upload(path, f);
       if (up.error) return err('e4', "L'envoi a échoué, veuillez réessayer.");
       const { error } = await sb.rpc('submit_address', { p_path: path });
-      if (error) return err('e4', error.message);
+      if (error) return err('e4', msgErr(error));
     }
     await reload(); toast(f ? 'Justificatif envoyé, il sera contrôlé.' : '✓ Adresse enregistrée');
   },
@@ -1969,7 +1973,7 @@ const A = {
   async repClose(x, e, k) { await rpc('report_close', { p_id: +x, p_action: k }); toast('✓ C\'est fait'); render(); },
   async nudge(x) {
     const { error } = await sb.rpc('nudge_offer', { p_offer: +x });
-    toast(error ? error.message : '✓ Le demandeur a été relancé par email.', 5000); render();
+    toast(error ? msgErr(error) : '✓ Le demandeur a été relancé par email.', 5000); render();
   },
   pickGroup(x, e, k, btn) {
     document.querySelectorAll('#pg button').forEach(b => b.classList.toggle('on', b === btn));
@@ -1990,7 +1994,7 @@ const A = {
   finies() { S.finies = !S.finies; render(); },
   async acceptOffer(x) {
     const { data: jobId, error } = await sb.rpc('accept_offer', { p_offer: +x });
-    if (error) return toast(error.message);
+    if (error) return toast(msgErr(error));
     const { url } = await fn('pay', { job_id: jobId }); location.href = url;
   },
   async refuseOffer(x) { const { error } = await sb.from('offers').update({ status: 'refused' }).eq('id', x); if (error) toast('Impossible de refuser. Réessayez.'); render(); },
@@ -2035,7 +2039,7 @@ const A = {
       photos.push(path);
     }
     const { error } = await sb.rpc('litige_version', { p_job: +x, p_texte: t, p_photos: photos });
-    if (error) return err('el', error.message);
+    if (error) return err('el', msgErr(error));
     toast("✓ Votre version est envoyée. L'autre personne et l'équipe la voient.", 5000); render();
   },
   async startJob(x) {
@@ -2151,7 +2155,7 @@ const A = {
   async exclureGo(x, e, k) { await rpc('compte_exclure', { p_user: x, p_motif: k }); sheet(''); toast('Compte exclu. Remboursements sous 15 minutes.', 5000); render(); },
   async corriger(x) {
     const { error } = await sb.rpc('admin_corriger', { p_user: x, p_first: val('cof'), p_last: val('con'), p_phone: frPhone(val('cot')) || val('cot') });
-    if (error) return err('eco', error.message);
+    if (error) return err('eco', msgErr(error));
     sheet(''); toast('Identité corrigée ✓'); render();
   },
   async addrOk(x) { await sb.rpc('review_address', { p_user: x, p_ok: true }); render(); },

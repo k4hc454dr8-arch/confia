@@ -2,9 +2,10 @@
 import { suivi } from "../_shared/suivi.ts";
 import { VERSION } from "./version.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { fetchLimite } from "../_shared/delai.ts";
 import { encrypt, newVapid, vapidHeader } from "./push.ts";
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://confia-service.fr";
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false }, global: { fetch: fetchLimite } });
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
 const FROM = Deno.env.get("RESEND_FROM") ?? "Confia <notifications@confia-service.fr>";
@@ -63,7 +64,7 @@ async function send(uid: string, subject: string, lines: string[], button = "Ouv
       <p>Bonjour ${esc(name)},</p>${lines.map((l) => `<p>${l}</p>`).join("")}
       <p><a href="${SITE_URL}/#${hash}" style="display:inline-block;background:#0b0b0b;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">${button}</a></p>
       <p style="color:#5c5c5c;font-size:13px">L'équipe Confia</p></div></div>`;
-  const r = await fetch("https://api.resend.com/emails", {
+  const r = await fetchLimite("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY")}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from: FROM, to, subject, html }),
@@ -125,7 +126,7 @@ Deno.serve(suivi(VERSION, async (req) => {
     // Quelque chose a échoué côté serveur : l'administrateur est prévenu tout de suite
     if (ev.type === "alerte") {
       const { data: al } = await admin.from("alertes").select("message, genre").eq("id", ev.id).single();
-      const fort = ["litige_urgent", "liberation_proche", "liberation_14_jours", "liberation_3_jours", "limite_stripe"].includes(al?.genre);
+      const fort = ["litige_urgent", "liberation_proche", "liberation_14_jours", "liberation_3_jours", "limite_stripe", "remboursement_echoue"].includes(al?.genre);
       if (al) for (const a of await admins()) await send(a, fort ? "🔴 URGENT : votre décision est attendue" : "Alerte Confia", [esc(al.message)], "Ouvrir la modération", "admin", { fort });
     }
     // Créneau terminé sans « Commencer »

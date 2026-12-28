@@ -19,6 +19,12 @@ ck('16. on peut corriger une adresse, et une demande sans adresse n\'est pas pub
 ck('fenêtres : devant la barre du bas', '.ov{z-index:45}' in css)
 ck('C. mission à photos : champ du code et bouton « Je n\'ai pas eu le code »', 'data-a="sansCode"' in app and 'Je n\'ai pas eu le code</button>' in app and 'jamais avant' in app)
 ck('V. la durée affichée vient du réglage', 'au bout de ${w.auto_jours || 75} jours' in app)
+# audit 3 (28/12/2026)
+ck("A11. l'initiale affichée est protégée", '${esc(ini(p))}' in app and '${ini(p)}' not in app)
+ck("A12. aucun message technique affiché tel quel", not re.search(r"(toast|err)\((?:'\w+', )?error(?: \? error)?\.message\b", app))
+ck("A13. l'écran n'attend jamais sans fin", 'global: { fetch: fetchLimite }' in app)
+nus = [f.parent.name for f in (R / 'supabase/functions').glob('*/index.ts') if re.search(r'(?<![\w.])fetch\(', f.read_text(encoding='utf8')) and 'AbortSignal.timeout' not in f.read_text(encoding='utf8')]
+ck('A14. chaque appel du serveur a un délai maximum' + ''.join(' : ' + n for n in nus), not nus)
 # Chaque bouton doit avoir son action
 actions = set(re.findall(r'data-a="(\w+)"', app)); corps = app[app.index('const A = {'):]
 for a in sorted(x for x in actions if not re.search(r'(^|[\s,{])(async )?' + x + r'\s*[(:]', corps, re.M)): ck(f'le bouton « {a} » a une action', False)

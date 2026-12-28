@@ -3,7 +3,7 @@ name: Copie de la nuit
 on:
   schedule: [{ cron: "17 2 * * *" }]
   workflow_dispatch:
-  push: { paths: [.github/workflows/nuit.yml] }
+  push: { branches: [main], paths: [.github/workflows/nuit.yml] }
 permissions: { contents: write }
 concurrency: copie
 jobs:
