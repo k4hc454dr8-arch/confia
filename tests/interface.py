@@ -25,6 +25,10 @@ ck("A12. aucun message technique affiché tel quel", not re.search(r"(toast|err)
 ck("A13. l'écran n'attend jamais sans fin", 'global: { fetch: fetchLimite }' in app)
 nus = [f.parent.name for f in (R / 'supabase/functions').glob('*/index.ts') if re.search(r'(?<![\w.])fetch\(', f.read_text(encoding='utf8')) and 'AbortSignal.timeout' not in f.read_text(encoding='utf8')]
 ck('A14. chaque appel du serveur a un délai maximum' + ''.join(' : ' + n for n in nus), not nus)
+# Google Play : une page web, hors de l'appli, pour demander la suppression du compte
+sup = R / 'web/supprimer-mon-compte.html'; sup = sup.read_text(encoding='utf8') if sup.exists() else ''
+ck('page web de suppression du compte : les deux chemins, ce qui part et ce qui reste', all(x in sup for x in ['Fermer mon compte', 'mailto:contact@service-confia.com', 'Ce qui est effacé', 'Ce qui est conservé', '10 ans']))
+ck('  la page Confidentialité y mène', 'supprimer-mon-compte.html' in app)
 # Chaque bouton doit avoir son action
 actions = set(re.findall(r'data-a="(\w+)"', app)); corps = app[app.index('const A = {'):]
 for a in sorted(x for x in actions if not re.search(r'(^|[\s,{])(async )?' + x + r'\s*[(:]', corps, re.M)): ck(f'le bouton « {a} » a une action', False)
