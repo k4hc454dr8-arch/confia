@@ -1,4 +1,4 @@
-set -eux; mkdir -p sortie
+set -euxo pipefail; mkdir -p sortie; X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$X" ] && sudo xcode-select -s "$X"; xcodebuild -version
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -5
 ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
 xcrun simctl boot "$ID" || true; xcrun simctl bootstatus "$ID" -b

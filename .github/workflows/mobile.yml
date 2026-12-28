@@ -7,6 +7,7 @@ permissions: { contents: read }
 concurrency: { group: mobile, cancel-in-progress: true }
 jobs:
   android:
+    if: ${{ !contains(github.event.head_commit.message, '[iphone]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults: { run: { working-directory: mobile } }
@@ -32,7 +33,7 @@ jobs:
         if: always()
         with: { name: android, path: "mobile/sortie/*\nmobile/android/app/build/outputs/apk/debug/*.apk\nmobile/android/app/build/outputs/bundle/release/*.aab" }
   iphone:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 40
     defaults: { run: { working-directory: mobile } }
     steps:
