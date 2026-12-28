@@ -2257,7 +2257,21 @@ async function sendProof(input) {
 }
 
 // ───────── Écouteurs ─────────
+// Comme une vraie appli : pas de zoom de la page avec deux doigts (l'iPhone ignore le réglage de la page, il faut le refuser ici)
+document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+// Les photos s'ouvrent en grand, entières ; on touche encore pour grossir, et on glisse le doigt pour se déplacer
+function voirPhoto(src) {
+  const d = document.createElement('div'); d.className = 'voir'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Photo en grand');
+  d.innerHTML = `<div class="vz"><img src="${esc(src)}" alt="Photo en grand"></div><button type="button" class="btn">Fermer</button>`;
+  d.querySelector('button').onclick = () => d.remove();
+  const z = d.firstChild, i = z.firstChild;
+  i.onclick = e => { const r = i.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    if (d.classList.toggle('gros')) { z.scrollLeft = x * i.offsetWidth - z.clientWidth / 2; z.scrollTop = y * i.offsetHeight - z.clientHeight / 2; } };
+  document.body.append(d);
+}
+addEventListener('hashchange', () => document.querySelector('.voir')?.remove());
 document.addEventListener('click', e => {
+  if (e.target.matches('.ill img') && !e.target.closest('[data-a]:not(.ov),a')) return voirPhoto(e.target.src);
   const b = e.target.closest('[data-a]'); if (!b) return;
   const link = e.target.closest('a[href]'); if (link && b !== link && b.contains(link)) return; // un lien dans une fenêtre doit s'ouvrir
   const f = A[b.dataset.a]; if (!f) return;

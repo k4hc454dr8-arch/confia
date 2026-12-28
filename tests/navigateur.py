@@ -107,5 +107,22 @@ with sync_playwright() as pw:
     ck('suivi : les terminées s\'ouvrent dessous, la plus récente d\'abord', titres()[4:] == ['EXPIREE', 'ANNULEE', 'VIEILLE'], titres()); g.fin()
     g = Page(nav, KAMEL); t = g.ouvrir('#suivi', attendre='#main h2'); g.p.wait_for_timeout(600); t = g.p.inner_text('#main')
     ck('suivi vide : une phrase claire', 'Rien de prévu' in t and 'terminées' not in t, t[:100]); g.fin()
+    # Comme une vraie appli : la page ne grossit pas avec deux doigts, et les photos s'ouvrent en grand
+    c = nav.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, service_workers='block'); s = Page.__new__(Page)
+    s.c, s.p, s.uid, s.ailleurs, s.casse, s.base, s.e, s.dehors = c, c.new_page(), None, 'abort', None, 'ok', {}, []
+    c.route('**/*', s.route); s.ouvrir(attendre='.hero'); s.p.wait_for_selector('#splash', state='detached', timeout=12000)
+    cdp = c.new_cdp_session(s.p); ech = lambda: s.p.evaluate('visualViewport.scale')
+    def doigts(*etapes):  # chaque étape : la position de chaque doigt ; puis on lève
+        for n, pts in enumerate(etapes): cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove' if n else 'touchStart', 'touchPoints': [{'x': x, 'y': y, 'id': k} for k, (x, y) in enumerate(pts)]}); s.p.wait_for_timeout(20)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); s.p.wait_for_timeout(500)
+    doigts(*[[(195, 380 - 12 * n), (195, 420 + 12 * n)] for n in range(15)])
+    ck('deux doigts : la page ne grossit pas', abs(ech() - 1) < .01, ech())
+    ck('iPhone : le geste de zoom est refusé', s.p.evaluate("!document.querySelector('.hero').dispatchEvent(new Event('gesturestart', { bubbles: true, cancelable: true }))"))
+    s.p.evaluate('scrollTo(0, 0)'); doigts(*[[(195, 600 - 25 * n)] for n in range(15)])
+    ck('un doigt : la page défile toujours', s.p.evaluate('scrollY') > 100, s.p.evaluate('scrollY'))
+    s.p.evaluate("document.querySelector('#main').innerHTML = '<div class=\"ill\"><img src=\"icon-512.png\"></div>'; scrollTo(0, 0)")
+    s.p.click('.ill img'); larg = lambda: s.p.evaluate("document.querySelector('.voir img').getBoundingClientRect().width"); a = larg()
+    s.p.click('.voir img'); b = larg(); s.p.click('.voir .btn')
+    ck('une photo s\'ouvre en grand, grossit, puis se ferme', a > 300 and b > 2 * a and not s.p.query_selector('.voir'), (a, b)); s.fin()
     nav.close()
 print(f'\n{ko} échec(s) dans le navigateur'); sys.exit(1 if ko else 0)
