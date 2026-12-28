@@ -637,7 +637,31 @@ V.argent = async () => {
     : w.instant < 40 ? '<p class="tiny">Le virement instantané n\'est pas disponible avec votre banque ou pour cette somme.</p>' : ''}
   ${w.payouts.length ? `<h3 class="sec">Mes virements</h3><div class="info">${w.payouts.map(p => `<div><span>${day(p.created)}${p.method === 'instant' ? ' ⚡' : ''}<br><span class="tiny">${PST[p.status] || esc(p.status)}</span></span><b>${eur(p.amount)}</b></div>`).join('')}</div>` : ''}
   <p class="tiny" style="margin-top:16px">Votre argent est gardé en sécurité par Stripe, notre prestataire de paiement. Si vous oubliez de le virer, il part tout seul sur votre compte bancaire au bout de ${w.auto_jours || 75} jours. <a href="#versements">Changer de compte bancaire</a>.</p>
+  <a class="btn alt" href="#gains">Mes revenus par année</a>
   <p class="tiny">Les sommes que vous recevez sont un revenu : c'est à vous de le déclarer, auprès de <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et de <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p>`;
+};
+
+// Année par année : ce que Confia déclare aux impôts, et ce que l'intervenant doit déclarer
+const TRIM = ['janvier à mars', 'avril à juin', 'juillet à septembre', 'octobre à décembre'];
+const annees = () => { const a = new Date().getFullYear(); S.an ??= a; return `<div class="chips">${[a, a - 1, a - 2].filter(x => x >= 2026).map(x => `<button class="chip ${S.an === x ? 'on' : ''}" data-a="annee" data-x="${x}">${x}</button>`).join('')}</div>`; };
+V.gains = async () => {
+  if (!S.session) return need('voir vos revenus');
+  const ch = annees(), g = await rpc('mes_gains', { p_annee: S.an });
+  return `<a class="back" href="#argent">← Mon porte-monnaie</a><h2>Mes revenus</h2>${ch}
+  <div class="lock"><span>Reçu en ${S.an}</span><div class="big">${eur(g.net)}</div></div>
+  <div class="card"><div class="info" style="margin-top:0">${TRIM.map((t, i) => `<div><span>De ${t}</span><b>${eur(g.trimestres[i])}</b></div>`).join('')}<div><span>Missions payées</span><b>${g.nombre}</b></div><div><span>Commission déjà retirée</span><b>${eur(g.frais)}</b></div></div></div>
+  <p class="tiny">Confia transmet chaque année ces montants à l'administration fiscale, comme la loi l'y oblige. C'est à vous de déclarer vos revenus.</p>`;
+};
+// Déclaration annuelle (DAC7), pour l'administrateur
+V.impots = async () => {
+  if (!S.me?.is_admin) return '<p style="padding:20px 0">Accès réservé.</p>';
+  const ch = annees(), l = S.recap = await rpc('recap_fiscal', { p_annee: S.an });
+  return `<a class="back" href="#caisse">← Caisse</a><h2>Déclaration aux impôts</h2>${ch}
+  <div class="card"><p style="margin:0">À déposer sur <a href="https://www.impots.gouv.fr/economie-collaborative-et-plateformes-numeriques" target="_blank" rel="noopener">impots.gouv.fr</a> <b>avant le 31 janvier ${S.an + 1}</b>.</p><p class="tiny">${l.length} intervenant${l.length > 1 ? 's' : ''} payé${l.length > 1 ? 's' : ''} · ${eur(l.reduce((s, x) => s + x.net, 0))} versés. L'IBAN de chacun est chez Stripe, sous le compte indiqué dans le fichier.</p></div>
+  ${l.length ? '<button class="btn" data-a="recapCsv">Télécharger le fichier</button>' : ''}
+  ${l.map(x => `<div class="card"><b>${esc(x.prenom)} ${esc(x.nom)}</b>${x.ferme ? ' <span class="badge o">Compte fermé</span>' : ''}<p class="tiny">${x.nombre} mission${x.nombre > 1 ? 's' : ''} · <b>${eur(x.net)}</b> · commission ${eur(x.frais)}</p>
+    ${x.contestees ? '<p class="tiny">⚠️ Une contestation bancaire perdue : vérifiez dans Stripe si l\'argent a été repris.</p>' : ''}
+    ${[['naissance', 'date de naissance'], ['ville', 'ville de naissance'], ['pays', 'pays de naissance'], ['adresse', 'adresse']].some(([k]) => !x[k]) ? `<p class="err">Il manque : ${[['naissance', 'date de naissance'], ['ville', 'ville de naissance'], ['pays', 'pays de naissance'], ['adresse', 'adresse']].filter(([k]) => !x[k]).map(k => k[1]).join(', ')}</p>` : ''}</div>`).join('') || '<p class="mut">Aucun intervenant payé cette année-là.</p>'}`;
 };
 
 // ───────── Score ─────────
@@ -867,7 +891,7 @@ const ADR = '<span class="todo">adresse à publier à la création de l\'entrepr
 const MAIL = '<a href="mailto:contact@service-confia.com">contact@service-confia.com</a>';
 const TEST = '<div class="card" style="border:2px solid #d9a93a"><b>Application en test</b><p style="margin:6px 0 0">Confia n\'est pas ouverte au public. Seuls des comptes de test l\'utilisent, et aucun paiement réel n\'y est effectué. Les informations d\'immatriculation seront publiées à la création de l\'entreprise.</p></div>';
 const legalNav = cur => `<p class="tiny lnav">${[['cgu', 'Conditions'], ['confidentialite', 'Confidentialité'], ['mentions', 'Mentions légales']].map(([h, t]) => h === cur ? `<b>${t}</b>` : `<a href="#${h}">${t}</a>`).join(' · ')}</p>`;
-const legalHead = (t, cur) => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>${t}</h2>${legalNav(cur)}<p class="tiny mut">Dernière mise à jour : 26 décembre 2026.</p>`;
+const legalHead = (t, cur) => `<a class="back" href="#${S.session ? 'profil' : 'missions'}">← Retour</a><h2>${t}</h2>${legalNav(cur)}<p class="tiny mut">Dernière mise à jour : 29 décembre 2026.</p>`;
 
 V.mentions = async () => `${legalHead('Mentions légales', 'mentions')}
 
@@ -915,6 +939,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <div class="card"><h3>Combien de temps</h3>
 <p>Compte : tant qu'il existe, puis 3 ans après votre dernière connexion.</p>
 <p>Missions, paiements et factures : 10 ans, comme l'impose la loi comptable.</p>
+<p>Intervenant payé qui ferme son compte : nom, date et lieu de naissance, adresse et montants reçus sont gardés à part 10 ans, seulement pour la déclaration obligatoire aux impôts.</p>
 <p>Photos de validation et positions : 3 ans, le temps de pouvoir traiter un litige.</p>
 <p>Justificatif de domicile : supprimé au plus tard 1 an après la vérification.</p>
 <p>Inscription abandonnée : si vous commencez une inscription sans la terminer, votre photo et les informations saisies sont effacées automatiquement sous 24 h.</p>
@@ -925,7 +950,7 @@ ${TEST}<div class="card"><p><b>En résumé.</b> Confia garde vos données pour f
 <div class="card"><h3>Vos droits</h3><p>Vous pouvez demander à voir vos données, à les corriger, à les effacer, à les récupérer dans un fichier, à limiter leur utilisation, ou vous opposer à certains traitements. Vous pouvez aussi donner des instructions sur ce qu'il advient de vos données après votre décès.</p>
 <p>Écrivez à ${MAIL}. Nous répondons sous un mois. Une pièce d'identité peut vous être demandée en cas de doute.</p>
 <p>Certaines données ne peuvent pas être effacées tant que la loi nous oblige à les garder, par exemple les factures.</p>
-<p><b>Fermer votre compte.</b> Vous pouvez le faire vous-même, à tout moment, en bas de la page <b>Mon profil</b>. Vos nom, téléphone, date et lieu de naissance, adresse, justificatif de domicile, photo, pseudo, messages privés et amis sont effacés immédiatement. La fermeture est refusée tant qu'une demande, une candidature ou une mission est en cours, pour protéger l'autre personne. Si un carton vous a été attribué, nous conservons une empreinte chiffrée de votre identité, sans votre nom, uniquement pour empêcher la création d'un nouveau compte tant que ce carton compte (12 mois), ou sans limite en cas d'exclusion. Vous n'avez plus accès à l'application ? <a href="supprimer-mon-compte.html">Demandez la suppression ici</a>.</p>
+<p><b>Fermer votre compte.</b> Vous pouvez le faire vous-même, à tout moment, en bas de la page <b>Mon profil</b>. Vos nom, téléphone, date et lieu de naissance, adresse, justificatif de domicile, photo, pseudo, messages privés et amis sont effacés immédiatement. La fermeture est refusée tant qu'une demande, une candidature ou une mission est en cours, pour protéger l'autre personne. Si vous avez été payé comme intervenant, nous gardons à part ce que la déclaration aux impôts exige. Si un carton vous a été attribué, nous conservons une empreinte chiffrée de votre identité, sans votre nom, uniquement pour empêcher la création d'un nouveau compte tant que ce carton compte (12 mois), ou sans limite en cas d'exclusion. Vous n'avez plus accès à l'application ? <a href="supprimer-mon-compte.html">Demandez la suppression ici</a>.</p>
 <p>Si notre réponse ne vous convient pas, vous pouvez saisir la CNIL, 3 place de Fontenoy, 75007 Paris, ou cnil.fr.</p></div>
 <div class="card"><h3>Cookies</h3><p>Confia n'utilise aucun cookie publicitaire et ne mesure pas votre audience. L'application garde seulement sur votre téléphone ce qu'il faut pour vous maintenir connecté. Ces éléments sont indispensables au fonctionnement du service et ne nécessitent pas votre consentement.</p></div>
 <div class="card"><h3>Sécurité</h3><p>Les échanges sont chiffrés. Les mots de passe sont enregistrés sous une forme illisible. L'accès aux données est limité et contrôlé. En cas de fuite de données vous concernant, vous serez prévenu si elle présente un risque élevé pour vous.</p></div>`;
@@ -944,7 +969,7 @@ ${TEST}<div class="card"><h3>1. Ce qu'est Confia</h3><p>Confia met en relation d
 <p><b>L'intervenant</b> qui annule moins de 24 h avant, ou qui ne se présente pas, reçoit un carton jaune et ne peut plus postuler pendant 48 heures. Le demandeur est intégralement remboursé. Au deuxième carton jaune en 12 mois, le compte est exclu définitivement. Aucun carton n'est donné si la mission a été payée moins de 2 heures avant le début.</p></div>
 <div class="card"><h3>6. Litiges</h3><p>En cas de problème, chacun peut appuyer sur <b>Signaler</b>. L'argent reste bloqué. L'équipe Confia examine les preuves disponibles — photos, horaires, position, code — et décide : payer l'intervenant, rembourser le demandeur, ou partager le montant en deux.</p><p>${REGLE_LITIGE}</p><p>Cette décision est prise de bonne foi et ne prive personne de ses droits devant la justice.</p></div>
 <div class="card"><h3>7. Impôts et cotisations</h3><p>Les sommes reçues par l'intervenant sont un revenu. <b>C'est à lui de les déclarer</b> et de payer les cotisations sociales éventuelles. Confia n'est pas son employeur et ne retient ni impôt ni cotisation à sa place.</p>
-<p>Si cette activité devient régulière, l'intervenant doit en principe se déclarer, par exemple comme micro-entrepreneur. Confia transmet chaque année à l'administration fiscale le récapitulatif des sommes perçues, comme la loi l'y oblige, et vous en envoie une copie.</p>
+<p>Si cette activité devient régulière, l'intervenant doit en principe se déclarer, par exemple comme micro-entrepreneur. Confia transmet chaque année à l'administration fiscale le récapitulatif des sommes perçues, comme la loi l'y oblige, et vous retrouvez les mêmes montants dans votre porte-monnaie, « Mes revenus par année ».</p>
 <p>Pour en savoir plus : <a href="https://www.impots.gouv.fr" target="_blank" rel="noopener">impots.gouv.fr</a> et <a href="https://www.urssaf.fr" target="_blank" rel="noopener">urssaf.fr</a>.</p></div>
 <div class="card"><h3>8. Ce qui est interdit</h3><p>Publier une fausse identité, un faux avis, ou une mission mensongère. Demander à être payé en dehors de Confia pour contourner la commission. Échanger ses coordonnées dans le chat public, une demande, une candidature ou un avis. Insulter, menacer, harceler, discriminer. Publier du contenu sexuel, haineux ou illégal. Proposer ou demander un travail dangereux ou réservé à un professionnel : gaz, électricité, toiture, amiante, soins médicaux, garde d'enfant de moins de 3 ans.</p>
 <p>Confia peut masquer un contenu, donner un carton, suspendre ou exclure un compte qui ne respecte pas ces règles. La personne reçoit la raison et peut demander à une personne de l'équipe de relire la décision, à ${MAIL}. Ses missions à venir sont alors annulées et remboursées. Un paiement contesté auprès de la banque bloque les nouvelles demandes jusqu'à la réponse de la banque.</p></div>
@@ -1019,6 +1044,7 @@ V.caisse = async () => {
   return `<a class="back" href="#profil">← Profil</a><h2>Caisse Confia</h2>
   <div class="lock"><span>Gagné par Confia</span><div class="big">${eur(c.total)}</div></div>
   <div class="card"><div class="info" style="margin-top:0"><div><span>Ce mois-ci</span><b>${eur(c.mois)}</b></div><div><span>Missions payées</span><b>${c.missions}</b></div><div><span>Argent bloqué des missions en cours</span><b>${eur(c.bloque)}</b></div></div></div>
+  <a class="btn alt" href="#impots">Déclaration aux impôts</a>
   <p class="tiny">Montants avant les frais de Stripe. L'argent bloqué appartient aux membres, pas à Confia.</p>
   <h3 class="sec">Détail</h3>${c.lignes.length ? `<div class="card"><div class="info" style="margin-top:0">${c.lignes.map(l => `<div><span>${esc(l.title)}<br><span class="tiny">${quoi[l.status]} · ${eur(l.prix)} · ${l.le ? dt(l.le) : ''}</span></span><b>+ ${eur(l.gain)}</b></div>`).join('')}</div></div>` : '<p class="mut">Rien pour le moment.</p>'}
   <a class="btn alt" href="https://dashboard.stripe.com/balance/overview" target="_blank" rel="noopener">Voir le solde réel sur Stripe</a>`;
@@ -1760,7 +1786,7 @@ const A = {
       <p>Terminez-les ou annulez-les d'abord. C'est la garantie que personne ne disparaît avec l'argent ou le travail de quelqu'un d'autre.</p>`);
     sheet(`<h3>Fermer mon compte</h3>
       <p><b>Ce qui est effacé :</b> votre nom, votre téléphone, votre date et votre lieu de naissance, votre adresse, votre justificatif de domicile, votre photo, votre pseudo, vos messages privés et vos amis.</p>
-      <p><b>Ce qui reste :</b> les factures des missions terminées, que la loi oblige à conserver, et vos messages dans le chat public, qui ne seront plus reliés à votre nom.</p>
+      <p><b>Ce qui reste :</b> les factures des missions terminées, que la loi oblige à conserver, et vos messages dans le chat public, qui ne seront plus reliés à votre nom. Si vous avez été payé pour des missions, vos nom, naissance et adresse sont gardés à part, seulement pour la déclaration obligatoire aux impôts.</p>
       <p><b>C'est définitif.</b> Vous ne pourrez plus vous connecter avec cette adresse e-mail.</p>
       <p class="tiny">Si de l'argent vous attend dans votre porte-monnaie, virez-le avant de fermer. Sinon, il part vers votre banque 14 jours après votre dernière mission payée, sauf une somme contestée à la banque, qui attend la réponse.</p>
       <label for="cfm">Écrivez FERMER pour confirmer</label><input id="cfm" autocapitalize="characters" autocomplete="off" placeholder="FERMER">
@@ -1991,6 +2017,14 @@ const A = {
     glide($('#prest'));
   },
   async withdraw(x) { const { error } = await sb.from('offers').update({ status: 'withdrawn' }).eq('id', x); if (error) toast('Impossible de retirer. Réessayez.'); render(); },
+  annee(x) { S.an = +x; render(); },
+  async recapCsv() {
+    // une valeur qui commence par = + - @ serait exécutée par Excel : on la neutralise
+    const c = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }, e = n => (n / 100).toFixed(2).replace('.', ',');
+    const tete = ['Nom', 'Prénom', 'Date de naissance', 'Ville de naissance', 'Pays de naissance', 'Adresse', 'Compte Stripe', 'Compte fermé', ...[1, 2, 3, 4].flatMap(t => [`T${t} opérations`, `T${t} versé net`, `T${t} commission`]), 'Total net', 'Total commission'];
+    const li = S.recap.map(x => [x.nom, x.prenom, x.naissance, x.ville, x.pays, x.adresse, x.compte, x.ferme ? 'oui' : 'non', ...x.trimestres.flatMap(t => [t.n, e(t.net), e(t.frais)]), e(x.net), e(x.frais)]);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [tete, ...li].map(l => l.map(c).join(';')).join('\r\n')], { type: 'text/csv' })); a.download = `Confia impots ${S.an}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
   finies() { S.finies = !S.finies; render(); },
   async acceptOffer(x) {
     const { data: jobId, error } = await sb.rpc('accept_offer', { p_offer: +x });

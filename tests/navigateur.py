@@ -40,11 +40,13 @@ class Page:
         ent = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'}
         if r.request.method == 'OPTIONS': return r.fulfill(status=200, headers=ent)
         t = re.search(r'/rest/v1/(?:rpc/)?(\w+)', u); t = t and t.group(1); d = []
-        if t == 'mon_profil': d = {'id': s.uid, **P[s.uid], 'quiz': {}, 'id_verified': True, 'address_ok': True}
+        if t == 'mon_profil': d = {'id': s.uid, **P[s.uid], 'quiz': {}, 'id_verified': True, 'address_ok': True, 'is_admin': bool(s.e.get('admin'))}
         elif t == 'profiles_private': d = {'id': s.uid, 'phone': '+33600000000', 'birthdate': '1990-01-01', 'postal_address': '1 rue X', 'address_status': 'ok'}
         elif t in ('community_profiles',): d = None
         elif t == 'jobs': d = s.e.get('jobs', []) if 'awaiting_payment' in u or 'limit=50' in u else []
         elif t == 'missions': d = s.e.get('missions', []) if 'requester=eq' in u else []
+        elif t == 'recap_fiscal': d = s.e.get('recap', [])
+        elif t == 'mes_gains': d = s.e.get('gains')
         elif t == 'offers': d = s.e.get('offres', [])
         elif t in ('team_badge', 'my_invite', 'community_badge', 'push_key'): d = None
         r.fulfill(status=200, headers=ent, content_type='application/json', body=json.dumps(d))
@@ -107,6 +109,17 @@ with sync_playwright() as pw:
     ck('suivi : les terminées s\'ouvrent dessous, la plus récente d\'abord', titres()[4:] == ['EXPIREE', 'ANNULEE', 'VIEILLE'], titres()); g.fin()
     g = Page(nav, KAMEL); t = g.ouvrir('#suivi', attendre='#main h2'); g.p.wait_for_timeout(600); t = g.p.inner_text('#main')
     ck('suivi vide : une phrase claire', 'Rien de prévu' in t and 'terminées' not in t, t[:100]); g.fin()
+    # Impôts : la liste, ce qui manque, et un fichier qu'Excel ouvre sans danger
+    g = Page(nav, KAMEL); g.e = {'recap': [{'id': ELODIE, 'nom': '=2+2', 'prenom': 'Zoé', 'naissance': '1980-02-03', 'ville': 'Lyon', 'pays': None, 'adresse': '1 rue "X"; Lyon', 'compte': 'acct_1', 'ferme': True, 'nombre': 2, 'net': 8502, 'frais': 1500, 'contestees': 1,
+        'trimestres': [{'n': 0, 'net': 0, 'frais': 0}] * 3 + [{'n': 2, 'net': 8502, 'frais': 1500}]}], 'admin': True}
+    g.ouvrir('#impots', attendre='#main .card'); g.p.wait_for_selector('#splash', state='detached', timeout=12000); t = g.p.inner_text('#main')
+    ck('impôts : montants, compte fermé, contestation et information manquante', all(x in t for x in ['85,02', 'Compte fermé', 'contestation bancaire perdue', 'Il manque : pays de naissance', '31 janvier']), t[:400])
+    with g.p.expect_download() as f: g.p.click('text=Télécharger le fichier')
+    f = pathlib.Path(f.value.path()).read_bytes().decode('utf-8-sig').split('\r\n')
+    ck('impôts : fichier complet et sans formule cachée', len(f) == 2 and f[0].count(';') == f[1].count(';') - 1 and f[1].startswith('"\'=2+2";"Zoé"') and '"1 rue ""X""; Lyon"' in f[1] and f[1].endswith('"85,02";"15,00"'), f); g.fin()
+    g = Page(nav, ELODIE, etat={'gains': {'nombre': 2, 'net': 8502, 'frais': 1500, 'trimestres': [0, 0, 0, 8502]}}); g.ouvrir('#gains', attendre='#main .lock'); t = g.p.inner_text('#main')
+    ck('intervenant : ses revenus de l\'année', '85,02' in t and 'octobre à décembre' in t, t[:200])
+    g.p.goto(SITE + '#impots'); g.p.wait_for_timeout(1500); ck('intervenant : pas d\'accès à la déclaration', 'Accès réservé' in g.p.inner_text('#main')); g.fin()
     # Comme une vraie appli : la page ne grossit pas avec deux doigts, et les photos s'ouvrent en grand
     c = nav.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, service_workers='block'); s = Page.__new__(Page)
     s.c, s.p, s.uid, s.ailleurs, s.casse, s.base, s.e, s.dehors = c, c.new_page(), None, 'abort', None, 'ok', {}, []
