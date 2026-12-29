@@ -21,8 +21,8 @@ offre = {'id': 39, 'title': M['title'], 'offers': [{'id': 13, 'status': 'pending
 b64 = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip('=')
 
 class Page:
-    def __init__(s, nav, uid=None, ailleurs='abort', casse=None, base='ok', etat=None):
-        s.c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); s.p = s.c.new_page()
+    def __init__(s, nav, uid=None, ailleurs='abort', casse=None, base='ok', etat=None, tactile=False):
+        s.c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', is_mobile=tactile, has_touch=tactile); s.p = s.c.new_page()
         s.uid, s.ailleurs, s.casse, s.base, s.e = uid, ailleurs, casse, base, etat or {}
         s.dehors = []
         s.c.route('**/*', s.route)
@@ -147,5 +147,24 @@ with sync_playwright() as pw:
     s.p.click('.ill img'); larg = lambda: s.p.evaluate("document.querySelector('.voir img').getBoundingClientRect().width"); a = larg()
     s.p.click('.voir img'); b = larg(); s.p.click('.voir .btn')
     ck('une photo s\'ouvre en grand, grossit, puis se ferme', a > 300 and b > 2 * a and not s.p.query_selector('.voir'), (a, b)); s.fin()
+    # Glisser d'une rubrique à l'autre
+    def tactile(uid, etat, hash):
+        g = Page(nav, uid, etat=etat, tactile=True); g.ouvrir(hash, attendre='#main h2, #main .hero'); g.p.wait_for_selector('#splash', state='detached', timeout=12000); g.cdp = g.c.new_cdp_session(g.p); return g
+    def glisser(g, x1, x2, y1=500, y2=500, doigts=1):
+        for n in range(11): g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove' if n else 'touchStart', 'touchPoints': [{'x': x1 + (x2 - x1) * n / 10, 'y': y1 + (y2 - y1) * n / 10 + 60 * k, 'id': k} for k in range(doigts)]}); g.p.wait_for_timeout(12)
+        g.cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); g.p.wait_for_timeout(500); return g.p.evaluate("location.hash.slice(1) || 'accueil'")
+    g = tactile(KAMEL, {}, '#accueil'); suite = [glisser(g, 300, 120) for _ in range(4)]; retour = [glisser(g, 100, 290) for _ in range(4)]
+    ck('glisser vers la gauche : Accueil, Missions, Publier, Suivi, puis ça s\'arrête', suite == ['missions', 'publier', 'suivi', 'suivi'], suite)
+    ck('glisser vers la droite : on revient dans l\'autre sens', retour == ['publier', 'missions', 'accueil', 'accueil'], retour)
+    ck('  la page est bien remise en place', g.p.evaluate("getComputedStyle(document.querySelector('#main')).transform") in ('none', 'matrix(1, 0, 0, 1, 0, 0)'))
+    ck('petit geste, défilement, deux doigts, bord de l\'écran : on ne change pas', [glisser(g, 300, 260), glisser(g, 300, 200, 600, 300), glisser(g, 300, 120, doigts=2), glisser(g, 10, 220), glisser(g, 382, 180)] == ['accueil'] * 5)
+    g.p.evaluate("location.hash = '#publier'"); g.p.wait_for_selector('#pg button'); g.p.tap('#pg button >> nth=0'); g.p.wait_for_timeout(300)
+    ck('demande commencée : on reste, rien n\'est perdu', glisser(g, 300, 120) == 'publier' and bool(g.p.inner_html('#psub')))
+    g.p.evaluate("location.hash = '#missions'"); g.p.wait_for_selector('.chips'); y = g.p.evaluate("(() => { const r = document.querySelector('.chips').getBoundingClientRect(); return r.top + r.height / 2 })()")
+    r = glisser(g, 300, 120, y, y); ck('les catégories défilent sur le côté sans changer de rubrique', r == 'missions' and g.p.evaluate("document.querySelector('.chips').scrollLeft") > 30, (r, g.p.evaluate("document.querySelector('.chips').scrollLeft")))
+    g.p.evaluate("location.hash = '#aide'"); g.p.wait_for_timeout(700); ck('page secondaire : on reste', glisser(g, 300, 120) == 'aide' and glisser(g, 100, 290) == 'aide')
+    g.p.evaluate("location.hash = '#communaute'"); g.p.wait_for_timeout(1200); r = [glisser(g, 300, 120), glisser(g, 300, 120), glisser(g, 300, 120)]
+    ck('communauté : Chat, Trouver, Mes amis', r == ['communaute-trouver', 'communaute-amis', 'communaute-amis'], r); g.fin()
+    g = tactile(None, {}, ''); r = [glisser(g, 300, 120), glisser(g, 100, 290), glisser(g, 100, 290)]; ck('visiteur : pas de rubrique Accueil, ça marche quand même', r == ['publier', 'missions', 'missions'], r); g.fin()
     nav.close()
 print(f'\n{ko} échec(s) dans le navigateur'); sys.exit(1 if ko else 0)

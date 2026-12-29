@@ -1597,7 +1597,8 @@ async function render(go = false) {
   bulle(r.name);
   const old = go ? SEEN.get(key) : undefined;
   window.appPrete?.(); window.appPrete = null;
-  if (go) { show(old ?? WAIT); scrollTo(0, 0); if (!calm.matches) eclair(main); }
+  if (go) { show(old ?? WAIT); scrollTo(0, 0); const cote = S.glisse; S.glisse = 0;
+    if (!calm.matches) cote ? main.animate([{ transform: `translateX(${cote * 40}%)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)' }) : eclair(main); }
   try {
     const html = await V[r.name](r.id);
     window.appOuverte?.();
@@ -2307,6 +2308,29 @@ function voirPhoto(src) {
   document.body.append(d);
 }
 addEventListener('hashchange', () => document.querySelector('.voir')?.remove());
+// Glisser le doigt vers la gauche ou la droite : rubrique suivante ou précédente
+const voisine = sens => {
+  const r = route(), l = r.name === 'communaute' ? ['communaute', 'communaute-trouver', 'communaute-amis'] : [...document.querySelectorAll('#nav a')].map(a => a.hash.slice(1));
+  const i = l.indexOf(!S.session && r.name === 'accueil' ? 'missions' : r.name + (r.id ? '-' + r.id : '')); return i < 0 ? null : l[i + sens] || null; // ailleurs (mission en cours, paiement, litige, inscription…) : on reste sur la page
+};
+const onReste = cible => $('#sheet').innerHTML || document.querySelector('.voir') || $('#psub')?.innerHTML // fenêtre ouverte, photo en grand, demande commencée
+  || [...$('#main').querySelectorAll('input:not([type=hidden]),textarea')].some(f => f.type === 'checkbox' ? f.checked !== f.defaultChecked : f.value !== f.defaultValue) // quelque chose est écrit
+  || (() => { for (let e = cible; e && e !== document.body; e = e.parentElement) if (e.matches('.leaflet-container,input,textarea,select') || (e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX))) return true; })(); // la carte et les listes qui défilent sur le côté
+{
+  let d = null; const main = $('#main');
+  const lache = () => { if (d?.va && main.style.transform) { main.animate([{ transform: main.style.transform }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); main.style.transform = ''; } d = null; };
+  addEventListener('touchstart', e => { lache(); const t = e.touches[0];
+    // le bord de l'écran appartient au téléphone (geste « retour »)
+    if (e.touches.length === 1 && !e.target.closest?.('nav,header,#sheet,.voir,#combulle,#livebar,#splash') && t.clientX > 24 && t.clientX < innerWidth - 24 && !onReste(e.target)) d = { x: t.clientX, y: t.clientY, va: false }; }, { passive: true });
+  addEventListener('touchmove', e => { if (!d) return; if (e.touches.length > 1) return lache();
+    const x = e.touches[0].clientX - d.x, y = e.touches[0].clientY - d.y;
+    if (!d.va) { if (Math.abs(x) < 8 && Math.abs(y) < 8) return; if (Math.abs(x) < 1.5 * Math.abs(y)) { d = null; return; } d.va = true; } // plutôt vertical : c'est un défilement
+    if (e.cancelable) e.preventDefault(); d.dx = x;
+    if (!calm.matches && !document.body.classList.contains('commu')) main.style.transform = `translateX(${voisine(x < 0 ? 1 : -1) ? x * .5 : x * .12}px)`; }, { passive: false });
+  addEventListener('touchend', () => { const x = d?.va ? d.dx : 0, but = Math.abs(x) > 60 && voisine(x < 0 ? 1 : -1);
+    if (!but) return lache(); main.style.transform = ''; d = null; S.glisse = document.body.classList.contains('commu') ? 0 : x < 0 ? 1 : -1; location.hash = '#' + but; }, { passive: true });
+  addEventListener('touchcancel', lache, { passive: true });
+}
 document.addEventListener('click', e => {
   if (e.target.matches('.ill img') && !e.target.closest('[data-a]:not(.ov),a')) return voirPhoto(e.target.src);
   const b = e.target.closest('[data-a]'); if (!b) return;
