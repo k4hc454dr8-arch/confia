@@ -450,7 +450,7 @@ html body,#app{background:var(--field)}
 
 /* En-tête */
 header{background:#fff;border:0;border-bottom:var(--bord) solid var(--line);border-radius:0;
-  padding:10px 16px calc(10px + env(safe-area-inset-top));box-shadow:var(--relief)}
+  padding:calc(10px + env(safe-area-inset-top)) 16px 10px;box-shadow:var(--relief)}
 header .logo b,header > b{color:var(--ink);font-size:24px}
 header .logo i{background:var(--marque);border-radius:14px;box-shadow:none}
 
